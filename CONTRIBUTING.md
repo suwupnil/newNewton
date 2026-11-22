@@ -168,7 +168,7 @@ cargo test            # Run protocol and model unit tests
 cargo build --release # Build optimized release binary
 ```
 
-Configure in Claude Desktop (`claude_desktop_config.json`) or Cursor (`.cursor/mcp.json`) pointing to `mcp-server/target/release/newton-mcp-server`.
+Configure in Claude Desktop (`claude_desktop_config.json`) or Cursor (`.cursor/mcp.json`) by running `newnewton setup <AUTH_TOKEN>` or pointing to `mcp-server/target/release/newnewton`.
 
 ---
 

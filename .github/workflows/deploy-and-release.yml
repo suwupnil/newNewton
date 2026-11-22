@@ -72,6 +72,10 @@ jobs:
             runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             archive: tar.gz
+          - name: macos-x86_64
+            runner: macos-13
+            target: x86_64-apple-darwin
+            archive: tar.gz
           - name: macos-arm64
             runner: macos-latest
             target: aarch64-apple-darwin
@@ -103,24 +107,28 @@ jobs:
         shell: bash
         run: |
           mkdir package
-          cp "mcp-server/target/${{ matrix.target }}/release/newton-mcp-server" package/
+          cp "mcp-server/target/${{ matrix.target }}/release/newnewton" package/newnewton
+          cp "mcp-server/target/${{ matrix.target }}/release/newnewton" package/newnewton-mcp
+          cp "mcp-server/target/${{ matrix.target }}/release/newnewton" package/newton-mcp-server
           cp mcp-server/README.md package/README.md
-          tar -czf "newton-mcp-server-v${{ steps.version.outputs.version }}-${{ matrix.name }}.tar.gz" -C package .
+          tar -czf "newnewton-mcp-v${{ steps.version.outputs.version }}-${{ matrix.name }}.tar.gz" -C package .
+          cp "newnewton-mcp-v${{ steps.version.outputs.version }}-${{ matrix.name }}.tar.gz" "newton-mcp-server-v${{ steps.version.outputs.version }}-${{ matrix.name }}.tar.gz"
 
       - name: Package Windows Binary
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
           New-Item -ItemType Directory package | Out-Null
-          Copy-Item "mcp-server/target/${{ matrix.target }}/release/newton-mcp-server.exe" package/
+          Copy-Item "mcp-server/target/${{ matrix.target }}/release/newnewton.exe" package/newnewton.exe
+          Copy-Item "mcp-server/target/${{ matrix.target }}/release/newnewton.exe" package/newnewton-mcp.exe
           Copy-Item mcp-server/README.md package/
-          Compress-Archive -Path package/* -DestinationPath "newton-mcp-server-v${{ steps.version.outputs.version }}-${{ matrix.name }}.zip"
+          Compress-Archive -Path package/* -DestinationPath "newnewton-mcp-v${{ steps.version.outputs.version }}-${{ matrix.name }}.zip"
 
       - name: Upload MCP Artifact
         uses: actions/upload-artifact@v4
         with:
           name: mcp-${{ matrix.name }}
-          path: newton-mcp-server-v${{ steps.version.outputs.version }}-${{ matrix.name }}.*
+          path: newnewton-mcp-v${{ steps.version.outputs.version }}-${{ matrix.name }}.*
           if-no-files-found: error
 
   publish-release:
@@ -139,6 +147,29 @@ jobs:
         id: version
         run: echo "version=$(jq -r '.version' release-assets/manifest.json)" >> "$GITHUB_OUTPUT"
 
+      - name: Calculate SHA256 for All Platforms
+        id: sha256
+        run: |
+          # macOS ARM64
+          ARCHIVE_MACOS_ARM64="newnewton-mcp-v${{ steps.version.outputs.version }}-macos-arm64.tar.gz"
+          SHA256_MACOS_ARM64=$(sha256sum "release-assets/$ARCHIVE_MACOS_ARM64" | cut -d ' ' -f 1)
+          echo "sha256_macos_arm64=$SHA256_MACOS_ARM64" >> "$GITHUB_OUTPUT"
+
+          # macOS x86_64
+          ARCHIVE_MACOS_X86_64="newnewton-mcp-v${{ steps.version.outputs.version }}-macos-x86_64.tar.gz"
+          SHA256_MACOS_X86_64=$(sha256sum "release-assets/$ARCHIVE_MACOS_X86_64" | cut -d ' ' -f 1)
+          echo "sha256_macos_x86_64=$SHA256_MACOS_X86_64" >> "$GITHUB_OUTPUT"
+
+          # Linux x86_64
+          ARCHIVE_LINUX_X86_64="newnewton-mcp-v${{ steps.version.outputs.version }}-linux-x86_64.tar.gz"
+          SHA256_LINUX_X86_64=$(sha256sum "release-assets/$ARCHIVE_LINUX_X86_64" | cut -d ' ' -f 1)
+          echo "sha256_linux_x86_64=$SHA256_LINUX_X86_64" >> "$GITHUB_OUTPUT"
+
+          # Linux ARM64
+          ARCHIVE_LINUX_ARM64="newnewton-mcp-v${{ steps.version.outputs.version }}-linux-arm64.tar.gz"
+          SHA256_LINUX_ARM64=$(sha256sum "release-assets/$ARCHIVE_LINUX_ARM64" | cut -d ' ' -f 1)
+          echo "sha256_linux_arm64=$SHA256_LINUX_ARM64" >> "$GITHUB_OUTPUT"
+
       - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
@@ -147,12 +178,30 @@ jobs:
           body: |
             newNewton v${{ steps.version.outputs.version }} includes the native Rust Newton LMS MCP server.
 
-            End users can download the MCP archive for their operating system, extract it, and point their MCP client at the included executable. See `mcp-server/README.md` for setup and authentication.
+            ## Installation
+
+            ### Homebrew (macOS & Linux)
+            ```bash
+            brew install suwupnil/tap/newnewton
+            ```
+            First-time setup: `newnewton` (or `newnewton setup <AUTH_TOKEN>`)
+            Upgrade: `brew upgrade newnewton`
+
+            ### Windows
+            Download the Windows binary from the artifacts below, extract the `.zip`, and add the directory containing `newnewton.exe` to your PATH.
+
+            ### Manual Download
+            End users can download the MCP archive for their operating system, extract it, and run `newnewton setup <AUTH_TOKEN>`. See `mcp-server/README.md` for setup and authentication.
 
             Included artifacts:
             - Chrome Extension (.crx, .zip)
             - Mozilla Firefox Extension (.xpi)
-            - Newton MCP Server binaries for Linux x86_64, Linux ARM64, macOS Apple Silicon, and Windows x86_64
+            - Newton MCP Server binaries for:
+              - Linux x86_64
+              - Linux ARM64
+              - macOS Intel (x86_64)
+              - macOS Apple Silicon (arm64)
+              - Windows x86_64
 
             The macOS companion application and widgets are not included in this release.
           files: release-assets/*
@@ -160,3 +209,31 @@ jobs:
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Update Formula in Homebrew Tap Repo
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          TAP_TOKEN="${{ secrets.TAP_GITHUB_TOKEN || secrets.HOMEBREW_TAP_TOKEN || secrets.GITHUB_TOKEN }}"
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/suwupnil/homebrew-tap.git" tap-repo || {
+            echo "::warning ::Could not clone suwupnil/homebrew-tap (check repository secrets for TAP_GITHUB_TOKEN)."
+            exit 0
+          }
+          cd tap-repo
+
+          for FORMULA in Formula/newnewton.rb Formula/newnewton-mcp.rb; do
+            if [ -f "$FORMULA" ]; then
+              sed -i "s|releases/download/v[^/]*/|releases/download/v${{ steps.version.outputs.version }}/|g" "$FORMULA"
+              sed -i "s/sha256 \".*\" # macos-arm64/sha256 \"${{ steps.sha256.outputs.sha256_macos_arm64 }}\" # macos-arm64/g" "$FORMULA"
+              sed -i "s/sha256 \".*\" # macos-x86_64/sha256 \"${{ steps.sha256.outputs.sha256_macos_x86_64 }}\" # macos-x86_64/g" "$FORMULA"
+              sed -i "s/sha256 \".*\" # linux-arm64/sha256 \"${{ steps.sha256.outputs.sha256_linux_arm64 }}\" # linux-arm64/g" "$FORMULA"
+              sed -i "s/sha256 \".*\" # linux-x86_64/sha256 \"${{ steps.sha256.outputs.sha256_linux_x86_64 }}\" # linux-x86_64/g" "$FORMULA"
+            fi
+          done
+
+          git add Formula/
+          if ! git diff-index --quiet HEAD; then
+            git commit -m "chore(formula): update newnewton to v${{ steps.version.outputs.version }}"
+            git push origin main || echo "::warning ::Failed to push to suwupnil/homebrew-tap."
+          fi

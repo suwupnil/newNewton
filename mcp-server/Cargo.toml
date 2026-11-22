@@ -1,9 +1,17 @@
 [package]
-name = "newton-mcp-server"
-version = "0.1.0"
+name = "newnewton"
+version = "1.4.0"
 edition = "2021"
 authors = ["suwupnil"]
 description = "Newton LMS Coding Assignment Solver MCP Server over stdio JSON-RPC"
+
+[lib]
+name = "newnewton"
+path = "src/lib.rs"
+
+[[bin]]
+name = "newnewton"
+path = "src/main.rs"
 
 [dependencies]
 tokio = { version = "1.41", features = ["full"] }
@@ -14,4 +22,3 @@ base64 = "0.22"
 regex = "1.11"
 chrono = { version = "0.4", features = ["serde"] }
 anyhow = "1.0"
-thiserror = "2.0"

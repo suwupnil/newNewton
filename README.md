@@ -58,6 +58,18 @@ Compatible with **Chrome**, **Firefox**, and **Safari**:
 - PostgreSQL with strict read-only Row-Level Security for public clients.
 - `sync-quizzes` Deno Edge Function verifying questions and answers under `service_role` authority without exposing private keys to clients.
 
+### 4. Newton LMS MCP Server (Rust)
+Native stdio JSON-RPC Model Context Protocol server exposing Newton LMS assignments, remote Judge0 execution, curriculum scope analysis, coding style emulation, and Supabase quiz solving to AI agents.
+
+- **Install via Homebrew:**
+  ```bash
+  brew install suwupnil/tap/newnewton
+  ```
+  Run `newnewton` in your terminal to complete initial setup and verify your token from the browser extension.
+
+- **One-Line Prompt for AI Agents:**
+  > "Install the newNewton MCP server: run `brew install suwupnil/tap/newnewton`, then run `newnewton setup <AUTH_TOKEN>` using my token from the newNewton browser extension."
+
 ---
 
 ## Directory Structure

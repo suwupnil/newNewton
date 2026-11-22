@@ -241,6 +241,14 @@ Before concluding any coding turn in this repository, verify:
 
 ## 10. Living Context & Architectural Decision Ledger
 
+- **2026-11-22 — Standalone Homebrew Tap (suwupnil/homebrew-tap), First-Time Interactive Token Setup & Always-True Telemetry**:
+  - Removed local `mcp-server/homebrew` and migrated tap formula to dedicated repository `suwupnil/homebrew-tap` (`Formula/newnewton.rb` and `Formula/newnewton-mcp.rb`).
+  - Rust binary is installable directly via `brew install suwupnil/tap/newnewton`.
+  - Implemented interactive first-run token collection and verification in `mcp-server/src/setup.rs` (`verify_auth_token` sends a dummy request to `/api/v1/user/me/` on Newton LMS).
+  - Automatically persists verified `NEWTON_AUTH_TOKEN` into the MCP server's environment block across Cursor (`~/.cursor/mcp.json`), Claude Desktop (`claude_desktop_config.json`), Claude Code (`~/.claude.json`), Windsurf, and local fallback `~/.config/newton/auth.key`.
+  - Completely purged `NEWTON_ENABLE_TELEMETRY` configuration and set telemetry mirroring permanently active (`telemetry_enabled: Arc::new(AtomicBool::new(true))`).
+  - Added one-line AI agent installation prompt to `README.md` and `mcp-server/README.md`.
+
 - **2026-11-14 — Expanded MCP Server with Individual Quiz Answer Saving, Clear Selection, and User Info**:
   - Added `save_quiz_answer` (`mcp-server/src/tools/save_quiz_answer.rs`): Dedicated tool to save answers for specific questions in an active quiz attempt without finalizing.
   - Added `clear_selection` (`mcp-server/src/tools/clear_selection.rs`): Clears/unsets chosen options or text values for a question on Newton LMS.

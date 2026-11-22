@@ -526,8 +526,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "newton-mcp-server"
-version = "0.1.0"
+name = "newnewton"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -536,7 +536,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "thiserror",
  "tokio",
 ]
 

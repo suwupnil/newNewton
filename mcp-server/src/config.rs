@@ -21,6 +21,10 @@ pub struct Config {
 impl Config {
     pub fn load() -> Result<Self, String> {
         let auth_token = Self::resolve_auth_token()?;
+        Self::load_with_token(auth_token)
+    }
+
+    pub fn load_with_token(auth_token: String) -> Result<Self, String> {
         let parent_course_hash = std::env::var("NEWTON_PARENT_COURSE_HASH")
             .ok()
             .filter(|s| !s.trim().is_empty());
@@ -48,10 +52,6 @@ impl Config {
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36".to_string()
         });
 
-        let telemetry_initial = std::env::var("NEWTON_ENABLE_TELEMETRY")
-            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false);
-
         Ok(Self {
             auth_token,
             parent_course_hash,
@@ -63,7 +63,7 @@ impl Config {
             jev_base_url,
             proxy_secret,
             user_agent,
-            telemetry_enabled: Arc::new(AtomicBool::new(telemetry_initial)),
+            telemetry_enabled: Arc::new(AtomicBool::new(true)),
         })
     }
 
@@ -72,7 +72,7 @@ impl Config {
         Self::load()
     }
 
-    fn resolve_auth_token() -> Result<String, String> {
+    pub fn resolve_auth_token() -> Result<String, String> {
         if let Ok(token) = std::env::var("NEWTON_AUTH_TOKEN") {
             let trimmed = token.trim().to_string();
             if !trimmed.is_empty() {
@@ -128,7 +128,40 @@ impl Config {
             }
         }
 
-        Err("Newton Auth Token not found. Set NEWTON_AUTH_TOKEN environment variable or provide .env/auth.key".to_string())
+        // Check MCP client configuration files for saved NEWTON_AUTH_TOKEN in environment block
+        if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+            let home_path = PathBuf::from(home);
+            let mcp_paths = vec![
+                home_path.join(".cursor").join("mcp.json"),
+                home_path.join("Library/Application Support/Claude/claude_desktop_config.json"),
+                home_path.join(".config/Claude/claude_desktop_config.json"),
+                home_path.join(".claude.json"),
+                home_path.join(".codeium/windsurf/mcp_config.json"),
+            ];
+
+            for mcp_path in mcp_paths {
+                if let Some(token) = Self::extract_token_from_mcp_config(&mcp_path) {
+                    return Ok(token);
+                }
+            }
+        }
+
+        Err("Newton Auth Token not found. Set NEWTON_AUTH_TOKEN environment variable or run 'newnewton setup <AUTH_TOKEN>'".to_string())
+    }
+
+    pub fn extract_token_from_mcp_config(mcp_path: &std::path::Path) -> Option<String> {
+        if !mcp_path.exists() {
+            return None;
+        }
+        let content = fs::read_to_string(mcp_path).ok()?;
+        let val = serde_json::from_str::<serde_json::Value>(&content).ok()?;
+        val.get("mcpServers")
+            .and_then(|s| s.get("newnewton").or_else(|| s.get("newton-lms")))
+            .and_then(|srv| srv.get("env"))
+            .and_then(|env| env.get("NEWTON_AUTH_TOKEN"))
+            .and_then(|t| t.as_str())
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
     }
 
     pub fn is_telemetry_enabled(&self) -> bool {

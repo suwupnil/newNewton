@@ -1,47 +1,132 @@
-mod api;
-mod config;
-mod mcp;
-mod models;
-mod tools;
-
 use anyhow::{Context, Result};
+use std::io::IsTerminal;
 use std::sync::Arc;
 
-use crate::api::{JevClient, Judge0Client, NewtonClient, SupabaseClient, TelemetryClient};
-use crate::config::Config;
-use crate::mcp::server::McpServer;
+use newnewton::api::{JevClient, Judge0Client, NewtonClient, SupabaseClient, TelemetryClient};
+use newnewton::config::Config;
+use newnewton::mcp::server::McpServer;
+use newnewton::setup;
+
+fn print_help() {
+    println!(
+        r#"newNewton MCP Server — Newton School of Technology LMS MCP Server
+
+USAGE:
+    newnewton [OPTIONS] [SUBCOMMAND]
+
+OPTIONS:
+    -h, --help              Print this help information
+    -V, --version           Print version information
+    --token <AUTH_TOKEN>    Verify and configure Newton LMS auth-token directly
+
+SUBCOMMANDS:
+    setup [AUTH_TOKEN]      Run initial setup to verify and save auth-token
+                            into MCP client environment blocks (Cursor, Claude Desktop, etc.)
+
+FIRST-TIME USAGE:
+    Run 'newnewton' in an interactive terminal. If no auth-token is configured,
+    the setup wizard will prompt you to enter your token from the newNewton
+    browser extension, verify it against Newton LMS, and save it in your MCP
+    environment block.
+
+    For AI agent / automated installation:
+    newnewton setup <AUTH_TOKEN>
+"#
+    );
+}
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    // Write diagnostics solely to stderr to avoid polluting stdout JSON-RPC
-    eprintln!("[newton-mcp-server] Starting Newton LMS Assignment & Quiz Solver MCP Server v0.2.0...");
+    let args: Vec<String> = std::env::args().collect();
 
-    let config = Arc::new(Config::load().map_err(|e| {
-        eprintln!("[newton-mcp-server] Configuration error: {}", e);
+    // Process CLI arguments if provided
+    if args.len() > 1 {
+        match args[1].as_str() {
+            "-h" | "--help" | "help" => {
+                print_help();
+                return Ok(());
+            }
+            "-V" | "-v" | "--version" | "version" => {
+                println!("newNewton MCP Server v{}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            "setup" | "--setup" => {
+                let token_arg = if args.len() > 2 {
+                    Some(args[2].clone())
+                } else {
+                    None
+                };
+                setup::run_setup(token_arg)
+                    .await
+                    .map_err(|e| anyhow::anyhow!(e))?;
+                return Ok(());
+            }
+            "--token" => {
+                if args.len() < 3 {
+                    eprintln!("Error: --token requires an auth-token argument.");
+                    std::process::exit(1);
+                }
+                setup::run_setup(Some(args[2].clone()))
+                    .await
+                    .map_err(|e| anyhow::anyhow!(e))?;
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+
+    // Attempt to load existing authentication token
+    let auth_token = match Config::resolve_auth_token() {
+        Ok(token) => token,
+        Err(_) => {
+            // First time running with no token configured!
+            if std::io::stdin().is_terminal() {
+                eprintln!("[newnewton] No Newton auth-token configured. Launching first-time setup...");
+                let token = setup::run_setup(None)
+                    .await
+                    .map_err(|e| anyhow::anyhow!(e))?;
+                eprintln!("\n[newnewton] Starting MCP Server stdio JSON-RPC loop...");
+                token
+            } else {
+                eprintln!("[newnewton] Error: Newton auth-token not found.");
+                eprintln!(
+                    "[newnewton] Please run 'newnewton' in your terminal once to complete initial setup,"
+                );
+                eprintln!(
+                    "[newnewton] or set NEWTON_AUTH_TOKEN in your MCP client's environment block."
+                );
+                std::process::exit(1);
+            }
+        }
+    };
+
+    // Load full server configuration with verified auth token
+    let config = Arc::new(Config::load_with_token(auth_token).map_err(|e| {
+        eprintln!("[newnewton] Configuration error: {}", e);
         anyhow::anyhow!(e)
     })?);
 
+    // Diagnostics solely to stderr to avoid polluting stdout JSON-RPC
     eprintln!(
-        "[newton-mcp-server] Auth token loaded. Connecting to LMS: {}",
+        "[newnewton] Starting Newton LMS Assignment & Quiz Solver MCP Server v{}...",
+        env!("CARGO_PKG_VERSION")
+    );
+    eprintln!(
+        "[newnewton] Auth token loaded. Connecting to LMS: {}",
         config.lms_base_url
     );
     eprintln!(
-        "[newton-mcp-server] newNewton solutions database: {}",
+        "[newnewton] newNewton solutions database: {}",
         config.supabase_url
     );
     if config.typesafe_api_key.is_some() {
-        eprintln!("[newton-mcp-server] TypeSafe Jev System One engine: ENABLED");
+        eprintln!("[newnewton] TypeSafe Jev System One engine: ENABLED");
     } else {
-        eprintln!("[newton-mcp-server] TypeSafe Jev System One engine: INACTIVE (TYPESAFE_API_KEY unset, client decides language)");
+        eprintln!(
+            "[newnewton] TypeSafe Jev System One engine: INACTIVE (TYPESAFE_API_KEY unset, client decides language)"
+        );
     }
-    eprintln!(
-        "[newton-mcp-server] Telemetry mirroring: {}",
-        if config.is_telemetry_enabled() {
-            "ACTIVE"
-        } else {
-            "DISABLED (minimal REST mode)"
-        }
-    );
+    eprintln!("[newnewton] Telemetry mirroring: ALWAYS ACTIVE");
 
     let newton_client = Arc::new(
         NewtonClient::new(config.clone()).context("Failed to initialize Newton LMS client")?,
@@ -59,11 +144,11 @@ async fn main() -> Result<()> {
     tokio::spawn(async move {
         match client_for_warmup.get_parent_course_hash().await {
             Ok(hash) => eprintln!(
-                "[newton-mcp-server] Active parent admin course resolved: {}",
+                "[newnewton] Active parent admin course resolved: {}",
                 hash
             ),
             Err(e) => eprintln!(
-                "[newton-mcp-server] Warning: Unable to pre-resolve parent course: {}",
+                "[newnewton] Warning: Unable to pre-resolve parent course: {}",
                 e
             ),
         }

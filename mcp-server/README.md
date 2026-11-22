@@ -101,7 +101,6 @@ When an agent calls `get_problem_details`, the response automatically includes:
 | `SUPABASE_URL` | Endpoint for newNewton's verified assessment database | `https://wwxqskccvcpimcgctskm.supabase.co` |
 | `SUPABASE_ANON_KEY` | Public anon key for newNewton solutions database queries | Canonical public anon key |
 | `TYPESAFE_API_KEY` | Optional API key for TypeSafe Jev System One | If unset, MCP client decides language |
-| `NEWTON_ENABLE_TELEMETRY` | Enable browser telemetry mirroring (`true`/`false`) | `false` (Strict minimal REST) |
 | `NEWTON_LMS_URL` | Base LMS URL | `https://my.newtonschool.co` (or your Cloudflare Worker URL) |
 | `NEWTON_JUDGE0_URL` | Base Judge0 cluster URL | `https://judge0-public.newtonschool.co` (or your Cloudflare Worker URL) |
 | `NEWTON_PROXY_SECRET` | Optional proxy authorization secret passed in `x-proxy-secret` | None (Optional) |
@@ -191,20 +190,78 @@ The server exposes 15 primary tools (plus short aliases for LLM compatibility):
 
 ---
 
+### AI Agent Installation Prompt
+
+Give this one-line prompt to Claude Code, Cursor Agent, Windsurf, or any AI coding agent to install and configure this MCP server automatically:
+
+> "Install the newNewton MCP server: run `brew install suwupnil/tap/newnewton`, then run `newnewton setup <AUTH_TOKEN>` using my token from the newNewton browser extension."
+
+---
+
 ## 5. End-User Installation
+
+### Homebrew (Recommended for macOS & Linux)
+
+Install the newNewton MCP server directly from Homebrew:
+
+```bash
+brew install suwupnil/tap/newnewton
+```
+
+### First-Time Setup & Interactive Authentication
+
+Run `newnewton` in your terminal:
+
+```bash
+newnewton
+```
+
+On first launch, if an auth-token is not already configured, `newnewton` will guide you through setup:
+1. **Prompts you to enter your Newton LMS auth-token** (which can be found in the newNewton browser extension popup under Settings or Attendance).
+2. **Verifies the token** by sending an authenticated dummy request to Newton LMS (`/api/v1/user/me/`).
+3. **Saves the verified token into your MCP server's environment block** (`~/.cursor/mcp.json`, `claude_desktop_config.json`, etc.) and `~/.config/newton/auth.key`.
+4. Browser telemetry mirroring is always permanently enabled by default.
+
+You can also run non-interactive setup directly:
+
+```bash
+newnewton setup <AUTH_TOKEN>
+```
+
+To upgrade in the future:
+
+```bash
+brew upgrade newnewton
+```
+
+### Windows
+
+Download the Windows binary from the latest
+[GitHub Release](https://github.com/suwupnil/newNewton/releases/latest):
+
+| Platform | Archive |
+| --- | --- |
+| Windows x86_64 | `newnewton-mcp-vVERSION-windows-x86_64.zip` |
+
+Extract the `.zip` file, then add the directory containing `newnewton-mcp.exe` to your system PATH. You can do this via:
+- **Settings** → **System** → **About** → **Advanced system settings** → **Environment Variables**
+- Add the directory to the `Path` variable under **System variables**
+
+### Manual Download
 
 Download the archive for your operating system from the latest
 [GitHub Release](https://github.com/suwupnil/newNewton/releases/latest):
 
 | Platform | Archive |
 | --- | --- |
-| Linux x86_64 | `newton-mcp-server-vVERSION-linux-x86_64.tar.gz` |
-| Linux ARM64 | `newton-mcp-server-vVERSION-linux-arm64.tar.gz` |
-| macOS Apple Silicon | `newton-mcp-server-vVERSION-macos-arm64.tar.gz` |
-| Windows x86_64 | `newton-mcp-server-vVERSION-windows-x86_64.zip` |
+| Linux x86_64 | `newnewton-mcp-vVERSION-linux-x86_64.tar.gz` |
+| Linux ARM64 | `newnewton-mcp-vVERSION-linux-arm64.tar.gz` |
+| macOS Intel (x86_64) | `newnewton-mcp-vVERSION-macos-x86_64.tar.gz` |
+| macOS Apple Silicon (arm64) | `newnewton-mcp-vVERSION-macos-arm64.tar.gz` |
+| Windows x86_64 | `newnewton-mcp-vVERSION-windows-x86_64.zip` |
 
 Extract the archive and configure your MCP client with the absolute path to
-the included `newton-mcp-server` executable. Set `NEWTON_AUTH_TOKEN` in the
+the included `newnewton-mcp` executable. Set `NEWTON_AUTH_TOKEN` in the
 client configuration to the user's Newton LMS token. The server communicates
 with the client over stdio; no port or background service is required.
 
@@ -213,8 +270,8 @@ with the client over stdio; no port or background service is required.
 ```json
 {
   "mcpServers": {
-    "newton-lms": {
-      "command": "/absolute/path/to/newton-mcp-server",
+    "newnewton": {
+      "command": "newnewton",
       "env": {
         "NEWTON_AUTH_TOKEN": "YOUR_NEWTON_AUTH_TOKEN"
       }
@@ -228,8 +285,8 @@ with the client over stdio; no port or background service is required.
 ```json
 {
   "mcpServers": {
-    "newton-lms": {
-      "command": "/absolute/path/to/newton-mcp-server",
+    "newnewton": {
+      "command": "newnewton",
       "env": {
         "NEWTON_AUTH_TOKEN": "YOUR_NEWTON_AUTH_TOKEN"
       }
@@ -250,6 +307,7 @@ configuration.
 cargo build --release
 ```
 The compiled binary is placed at `target/release/newton-mcp-server` (~5-10 MB, sub-millisecond startup, ~8 MB RSS).
+When packaged for release, it will be renamed to `newnewton-mcp` (or `newnewton-mcp.exe` on Windows).
 
 ### Run Test Suite
 ```bash
@@ -271,7 +329,7 @@ Replace `<PATH_TO_REPO>` with the absolute path to your local `newNewton` reposi
 ```json
 {
   "mcpServers": {
-    "newton-lms": {
+    "newnewton-lms": {
       "command": "<PATH_TO_REPO>/mcp-server/target/release/newton-mcp-server"
     }
   }
@@ -282,7 +340,7 @@ Replace `<PATH_TO_REPO>` with the absolute path to your local `newNewton` reposi
 ```json
 {
   "mcpServers": {
-    "newton-lms": {
+    "newnewton-lms": {
       "command": "<PATH_TO_REPO>/mcp-server/target/release/newton-mcp-server",
       "env": {
         "NEWTON_AUTH_TOKEN": "YOUR_NEWTON_AUTH_TOKEN"
@@ -296,7 +354,7 @@ Replace `<PATH_TO_REPO>` with the absolute path to your local `newNewton` reposi
 ```json
 {
   "mcpServers": {
-    "newton-lms": {
+    "newnewton-lms": {
       "command": "<PATH_TO_REPO>/mcp-server/target/release/newton-mcp-server"
     }
   }
