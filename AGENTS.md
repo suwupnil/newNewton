@@ -15,8 +15,12 @@
 4. **Clean-Room Supabase LMS Archiver** (`supabase/`) providing:
    - Read-only public assessment discovery via PostgreSQL Row-Level Security (RLS).
    - Deno Edge Function (`supabase/functions/sync-quizzes/index.ts`) using `SUPABASE_SERVICE_ROLE_KEY` to verify submissions directly against Newton LMS (`https://my.newtonschool.co`) before writing to the database.
-5. **High-Performance Rust MCP Server** (`mcp-server/`):
-   - Stdio JSON-RPC 2.0 server delivering curriculum scope checking, past 10 solved assignment style emulation, pre-submission Judge0 execution, full test grading triage, TypeSafe Jev System One language decision, browser telemetry mirroring to LLM agents, and **Supabase-powered quiz solving** (`get_pending_quizzes`, `get_quiz_questions`, `submit_quiz_answers`).
+5. **High-Performance Rust Unified Binary** (`mcp-server/`):
+   - Stdio JSON-RPC 2.0 MCP server delivering curriculum scope checking, past 10 solved assignment style emulation, pre-submission Judge0 execution, full test grading triage, TypeSafe Jev System One language decision, browser telemetry mirroring to LLM agents, and **newNewton-powered quiz solving** (`get_pending_quizzes`, `get_quiz_questions`, `submit_quiz_answers`).
+   - **Interactive TUI** (`newnewton tui`): Full-screen Ratatui dashboard with Mess, Attendance, Quizzes, Assignments, Settings tabs.
+   - **CLI subcommands** (`newnewton mess/attendance/quizzes/assignments/setup`): Scriptable one-shot commands with `--json` output.
+   - Auto-routing: piped stdin → MCP server; interactive TTY → TUI; explicit subcommand → CLI.
+   - Installable via `brew install suwupnil/tap/newnewton`.
 
 ---
 
@@ -240,6 +244,17 @@ Before concluding any coding turn in this repository, verify:
 - [ ] Did you update **`AGENTS.md`** and **`CONTRIBUTING.md`** to reflect any new files or architectural changes?
 
 ## 10. Living Context & Architectural Decision Ledger
+
+- **2026-11-29 — Unified CLI + TUI Dashboard (v1.5.0), Released via Homebrew**:
+  - Merged `feat/cli-tui` branch into `main` and released as **v1.5.0**.
+  - Added unified `newnewton` binary with smart auto-routing: piped stdin → MCP server; interactive TTY → Ratatui dashboard; subcommand → one-shot CLI.
+  - **CLI subcommands**: `mess`, `attendance`, `quizzes`, `assignments` (all with `--json` flag), `setup`, `whoami`, `status`, `config`, `cache`.
+  - **Interactive TUI** (`newnewton tui`): Full-screen Ratatui dashboard with 5 tabs (Mess, Attendance, Quizzes, Assignments, Settings), async data loading, day navigation, target cycling, token entry, refresh.
+  - **Domain layer**: `src/domain/mess.rs`, `src/domain/attendance.rs`, `src/domain/quiz.rs`, `src/domain/assignments.rs` — pure business logic decoupled from API and rendering.
+  - **New deps** in `Cargo.toml`: `ratatui`, `crossterm`, `tui-input`, `comfy-table`, `clap` (derive), `dirs`.
+  - Fixed CI: switched `macos-x86_64` runner from `macos-13` → `macos-latest` (cross-compiles to `x86_64-apple-darwin`, avoids Intel runner queue stalls).
+  - **Homebrew tap** (`suwupnil/homebrew-tap`) Formula updated with real SHA256 hashes; `brew install suwupnil/tap/newnewton` installs the v1.5.0 binary in ~1 second.
+  - `cargo fmt` + `cargo clippy --fix` applied; all tests passing.
 
 - **2026-11-22 — Standalone Homebrew Tap (suwupnil/homebrew-tap), First-Time Interactive Token Setup & Always-True Telemetry**:
   - Removed local `mcp-server/homebrew` and migrated tap formula to dedicated repository `suwupnil/homebrew-tap` (`Formula/newnewton.rb` and `Formula/newnewton-mcp.rb`).
