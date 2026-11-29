@@ -32,28 +32,27 @@ impl DayMenu {
 
 pub type WeeklyMenu = HashMap<String, DayMenu>;
 
+const BUNDLED_MENU_JSON: &str = include_str!("../../../menu.json");
+
 pub async fn fetch_weekly_menu(remote_url: Option<&str>) -> Result<WeeklyMenu> {
-    let base = remote_url.unwrap_or(MENU_REMOTE_URL).trim_end_matches('/');
-    let url = format!("{}/menu.json", base);
+    let raw_url = remote_url.unwrap_or(MENU_REMOTE_URL).trim_end_matches('/');
+    let url = if raw_url.ends_with(".json") {
+        raw_url.to_string()
+    } else {
+        format!("{}/menu.json", raw_url)
+    };
 
-    let client = Client::builder()
-        .timeout(Duration::from_secs(8))
-        .build()
-        .context("Failed to build HTTP client for mess menu")?;
-
-    let resp = client
-        .get(&url)
-        .send()
-        .await
-        .with_context(|| format!("Failed to fetch mess menu from {}", url))?;
-
-    if !resp.status().is_success() {
-        anyhow::bail!("Mess menu endpoint returned HTTP {}", resp.status());
+    if let Ok(client) = Client::builder().timeout(Duration::from_secs(8)).build() {
+        if let Ok(resp) = client.get(&url).send().await {
+            if resp.status().is_success() {
+                if let Ok(menu) = resp.json::<WeeklyMenu>().await {
+                    return Ok(menu);
+                }
+            }
+        }
     }
 
-    let menu: WeeklyMenu = resp
-        .json()
-        .await
-        .context("Failed to parse mess menu JSON")?;
+    let menu: WeeklyMenu = serde_json::from_str(BUNDLED_MENU_JSON)
+        .context("Failed to parse bundled fallback mess menu JSON")?;
     Ok(menu)
 }
