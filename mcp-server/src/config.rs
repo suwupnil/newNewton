@@ -205,7 +205,6 @@ pub enum ThemeMode {
     Ansi,
 }
 
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {

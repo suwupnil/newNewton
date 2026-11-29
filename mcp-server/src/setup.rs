@@ -420,9 +420,10 @@ pub fn save_to_mcp_configs(token: &str) -> Result<Vec<String>, String> {
     let claude_code_config = home_path.join(".claude.json");
     let claude_code_dir = home_path.join(".claude");
     if (claude_code_config.exists() || claude_code_dir.exists())
-        && update_mcp_config_file(&claude_code_config, token, &binary_path).is_ok() {
-            updated_paths.push(claude_code_config.display().to_string());
-        }
+        && update_mcp_config_file(&claude_code_config, token, &binary_path).is_ok()
+    {
+        updated_paths.push(claude_code_config.display().to_string());
+    }
 
     // 4. Windsurf: ~/.codeium/windsurf/mcp_config.json
     let windsurf_dir = home_path.join(".codeium").join("windsurf");
@@ -444,10 +445,9 @@ pub fn save_to_mcp_configs(token: &str) -> Result<Vec<String>, String> {
         .join("settings")
         .join("cline_mcp_settings.json");
     if let Some(parent) = cline_settings.parent() {
-        if parent.exists()
-            && update_mcp_config_file(&cline_settings, token, &binary_path).is_ok() {
-                updated_paths.push(cline_settings.display().to_string());
-            }
+        if parent.exists() && update_mcp_config_file(&cline_settings, token, &binary_path).is_ok() {
+            updated_paths.push(cline_settings.display().to_string());
+        }
     }
 
     // 6. Roo Code MCP Settings (if extension directory exists)
@@ -461,10 +461,9 @@ pub fn save_to_mcp_configs(token: &str) -> Result<Vec<String>, String> {
         .join("settings")
         .join("cline_mcp_settings.json");
     if let Some(parent) = roo_settings.parent() {
-        if parent.exists()
-            && update_mcp_config_file(&roo_settings, token, &binary_path).is_ok() {
-                updated_paths.push(roo_settings.display().to_string());
-            }
+        if parent.exists() && update_mcp_config_file(&roo_settings, token, &binary_path).is_ok() {
+            updated_paths.push(roo_settings.display().to_string());
+        }
     }
 
     if updated_paths.is_empty() {

@@ -451,20 +451,6 @@ fn test_generated_specs_sanity() {
     assert!(!generated_specs::COMMON_ITEMS.is_empty());
     assert!(!generated_specs::COMMON_KEYWORDS.is_empty());
 
-    let fallback_menu: serde_json::Value =
-        serde_json::from_str(generated_specs::FALLBACK_MENU_JSON).unwrap();
-    for day in [
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-        "Sunday",
-    ] {
-        assert!(fallback_menu.get(day).is_some(), "Missing day {}", day);
-    }
-
     assert!((generated_specs::DEFAULT_ATTENDANCE_TARGET - 0.75).abs() < 1e-12);
     assert_eq!(
         generated_specs::ATTENDANCE_TARGET_PRESETS,

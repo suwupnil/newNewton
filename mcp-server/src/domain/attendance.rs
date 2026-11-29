@@ -90,37 +90,67 @@ pub async fn fetch_attendance_report(
     let mut grouped: BTreeMap<String, (String, u32, u32)> = BTreeMap::new();
 
     for c in enrolled {
-        let raw_name = if c.title.is_empty() {
-            c.hash.clone()
-        } else {
-            c.title.clone()
-        };
-        let base_name = strip_practical_marker(&raw_name);
-        let alias = shorten_course_name(&base_name);
-
-        if let Some(filter) = course_filter {
-            let f = filter.trim().to_lowercase();
-            if !raw_name.to_lowercase().contains(&f) && !alias.to_lowercase().contains(&f) {
-                continue;
+        let units: Vec<(String, String)> = match client.get_learning_courses(&c.hash).await {
+            Ok(subs) if !subs.is_empty() => subs
+                .into_iter()
+                .map(|sub| {
+                    let name = sub
+                        .short_display_name
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| {
+                            if sub.title.is_empty() {
+                                sub.hash.clone()
+                            } else {
+                                sub.title.clone()
+                            }
+                        });
+                    (sub.hash, name)
+                })
+                .collect(),
+            _ => {
+                let raw_name = if c.title.is_empty() {
+                    c.hash.clone()
+                } else {
+                    c.title.clone()
+                };
+                vec![(c.hash.clone(), raw_name)]
             }
-        }
+        };
 
-        let url_path = format!("/api/v1/course/h/{}/user_attendance/", c.hash);
-        if let Ok(val) = client.get_json::<serde_json::Value>(&url_path).await {
-            let attended = val
-                .get("attended_classes")
-                .or_else(|| val.get("present_count"))
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32;
-            let total = val
-                .get("total_classes")
-                .or_else(|| val.get("total_count"))
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32;
+        for (unit_hash, raw_name) in units {
+            let base_name = strip_practical_marker(&raw_name);
+            let alias = shorten_course_name(&base_name);
 
-            let entry = grouped.entry(alias.clone()).or_insert((base_name, 0, 0));
-            entry.1 += attended;
-            entry.2 += total;
+            if let Some(filter) = course_filter {
+                let f = filter.trim().to_lowercase();
+                if !raw_name.to_lowercase().contains(&f) && !alias.to_lowercase().contains(&f) {
+                    continue;
+                }
+            }
+
+            let url_path = format!("/api/v2/course/h/{}/self_performance/", unit_hash);
+            if let Ok(val) = client.get_json::<serde_json::Value>(&url_path).await {
+                let attended = val
+                    .get("total_lectures_attended")
+                    .or_else(|| val.get("attended_classes"))
+                    .or_else(|| val.get("present_count"))
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as u32;
+                let total = val
+                    .get("total_lectures")
+                    .or_else(|| val.get("total_classes"))
+                    .or_else(|| val.get("total_count"))
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as u32;
+
+                if total == 0 && attended == 0 {
+                    continue;
+                }
+
+                let entry = grouped.entry(alias.clone()).or_insert((base_name, 0, 0));
+                entry.1 += attended;
+                entry.2 += total;
+            }
         }
     }
 

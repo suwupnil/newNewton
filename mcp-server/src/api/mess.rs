@@ -101,7 +101,10 @@ async fn scrape_weekly_menu(client: &Client, origin: &str) -> Result<WeeklyMenu>
     if !html_resp.status().is_success() {
         anyhow::bail!("Mess menu page returned HTTP {}", html_resp.status());
     }
-    let html = html_resp.text().await.context("Failed to read mess menu HTML")?;
+    let html = html_resp
+        .text()
+        .await
+        .context("Failed to read mess menu HTML")?;
 
     let chunk_re = Regex::new(r"/static/chunks/app/page-[a-f0-9]+\.js").unwrap();
     let chunk_path = chunk_re
@@ -118,7 +121,10 @@ async fn scrape_weekly_menu(client: &Client, origin: &str) -> Result<WeeklyMenu>
     if !js_resp.status().is_success() {
         anyhow::bail!("Mess menu JS chunk returned HTTP {}", js_resp.status());
     }
-    let js = js_resp.text().await.context("Failed to read mess menu JS chunk")?;
+    let js = js_resp
+        .text()
+        .await
+        .context("Failed to read mess menu JS chunk")?;
 
     let sig_re = Regex::new(r"Monday\s*:\s*\{\s*breakfast\s*:\s*\[").unwrap();
     let sig_match = sig_re
@@ -170,7 +176,7 @@ async fn scrape_weekly_menu(client: &Client, origin: &str) -> Result<WeeklyMenu>
     let key_re = Regex::new(r#"([{,])\s*([A-Za-z_][A-Za-z0-9_]*)\s*:"#).unwrap();
     let json_str = key_re.replace_all(raw_obj, r#"$1"$2":"#);
 
-    let menu: WeeklyMenu = serde_json::from_str(&json_str)
-        .context("Failed to parse scraped mess menu JSON")?;
+    let menu: WeeklyMenu =
+        serde_json::from_str(&json_str).context("Failed to parse scraped mess menu JSON")?;
     Ok(menu)
 }
