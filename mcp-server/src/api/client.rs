@@ -21,6 +21,16 @@ pub struct NewtonClient {
 
 #[allow(dead_code)]
 impl NewtonClient {
+    pub async fn get_json<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T> {
+        let base = self.config.lms_base_url.trim_end_matches('/');
+        let url = format!("{}{}", base, path);
+        let resp = self.client.get(&url).send().await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP {} from {}", resp.status(), url));
+        }
+        Ok(resp.json().await?)
+    }
+
     pub fn new(config: Arc<Config>) -> Result<Self> {
         let mut headers = HeaderMap::new();
         headers.insert(

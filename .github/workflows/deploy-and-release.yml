@@ -121,6 +121,7 @@ jobs:
           New-Item -ItemType Directory package | Out-Null
           Copy-Item "mcp-server/target/${{ matrix.target }}/release/newnewton.exe" package/newnewton.exe
           Copy-Item "mcp-server/target/${{ matrix.target }}/release/newnewton.exe" package/newnewton-mcp.exe
+          Copy-Item "mcp-server/target/${{ matrix.target }}/release/newnewton.exe" package/newton-mcp-server.exe
           Copy-Item mcp-server/README.md package/
           Compress-Archive -Path package/* -DestinationPath "newnewton-mcp-v${{ steps.version.outputs.version }}-${{ matrix.name }}.zip"
 
@@ -187,8 +188,11 @@ jobs:
             First-time setup: `newnewton` (or `newnewton setup <AUTH_TOKEN>`)
             Upgrade: `brew upgrade newnewton`
 
-            ### Windows
-            Download the Windows binary from the artifacts below, extract the `.zip`, and add the directory containing `newnewton.exe` to your PATH.
+            ### Windows (winget)
+            ```powershell
+            winget install suwupnil.newnewton
+            ```
+            Or download the Windows binary from the artifacts below, extract the `.zip`, and add the directory containing `newnewton.exe` to your PATH.
 
             ### Manual Download
             End users can download the MCP archive for their operating system, extract it, and run `newnewton setup <AUTH_TOKEN>`. See `mcp-server/README.md` for setup and authentication.

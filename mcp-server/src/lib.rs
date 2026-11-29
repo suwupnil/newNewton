@@ -1,6 +1,10 @@
 pub mod api;
+pub mod cli;
 pub mod config;
+pub mod domain;
+pub mod generated_specs;
 pub mod mcp;
 pub mod models;
 pub mod setup;
 pub mod tools;
+pub mod tui;

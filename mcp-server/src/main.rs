@@ -1,106 +1,75 @@
 use anyhow::{Context, Result};
+use clap::Parser;
 use std::io::IsTerminal;
 use std::sync::Arc;
 
 use newnewton::api::{JevClient, Judge0Client, NewtonClient, SupabaseClient, TelemetryClient};
-use newnewton::config::Config;
+use newnewton::cli::{self, Cli, CliContext, Commands};
+use newnewton::config::{extract_clean_auth_token, AppSettings, Config};
 use newnewton::mcp::server::McpServer;
 use newnewton::setup;
-
-fn print_help() {
-    println!(
-        r#"newNewton MCP Server — Newton School of Technology LMS MCP Server
-
-USAGE:
-    newnewton [OPTIONS] [SUBCOMMAND]
-
-OPTIONS:
-    -h, --help              Print this help information
-    -V, --version           Print version information
-    --token <AUTH_TOKEN>    Verify and configure Newton LMS auth-token directly
-
-SUBCOMMANDS:
-    setup [AUTH_TOKEN]      Run initial setup to verify and save auth-token
-                            into MCP client environment blocks (Cursor, Claude Desktop, etc.)
-
-FIRST-TIME USAGE:
-    Run 'newnewton' in an interactive terminal. If no auth-token is configured,
-    the setup wizard will prompt you to enter your token from the newNewton
-    browser extension, verify it against Newton LMS, and save it in your MCP
-    environment block.
-
-    For AI agent / automated installation:
-    newnewton setup <AUTH_TOKEN>
-"#
-    );
-}
+use newnewton::tui;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let args: Vec<String> = std::env::args().collect();
+    let cli = Cli::parse();
+    let stdin_tty = std::io::stdin().is_terminal();
+    let stdout_tty = std::io::stdout().is_terminal();
 
-    // Process CLI arguments if provided
-    if args.len() > 1 {
-        match args[1].as_str() {
-            "-h" | "--help" | "help" => {
-                print_help();
-                return Ok(());
-            }
-            "-V" | "-v" | "--version" | "version" => {
-                println!("newNewton MCP Server v{}", env!("CARGO_PKG_VERSION"));
-                return Ok(());
-            }
-            "setup" | "--setup" => {
-                let token_arg = if args.len() > 2 {
-                    Some(args[2].clone())
-                } else {
-                    None
-                };
-                setup::run_setup(token_arg)
-                    .await
-                    .map_err(|e| anyhow::anyhow!(e))?;
-                return Ok(());
-            }
-            "--token" => {
-                if args.len() < 3 {
-                    eprintln!("Error: --token requires an auth-token argument.");
-                    std::process::exit(1);
-                }
-                setup::run_setup(Some(args[2].clone()))
-                    .await
-                    .map_err(|e| anyhow::anyhow!(e))?;
-                return Ok(());
-            }
-            _ => {}
-        }
-    }
-
-    // Attempt to load existing authentication token
-    let auth_token = match Config::resolve_auth_token() {
-        Ok(token) => token,
-        Err(_) => {
-            // First time running with no token configured!
-            if std::io::stdin().is_terminal() {
-                eprintln!("[newnewton] No Newton auth-token configured. Launching first-time setup...");
-                let token = setup::run_setup(None)
-                    .await
-                    .map_err(|e| anyhow::anyhow!(e))?;
-                eprintln!("\n[newnewton] Starting MCP Server stdio JSON-RPC loop...");
-                token
+    match cli.command {
+        Some(Commands::Mcp) => run_mcp_mode(cli.token).await,
+        Some(Commands::Tui) => run_tui_mode(cli.token).await,
+        Some(cmd) => run_cli_mode(cmd, cli.json, cli.token).await,
+        None => {
+            if !stdin_tty {
+                run_mcp_mode(cli.token).await
+            } else if stdout_tty {
+                run_tui_mode(cli.token).await
             } else {
-                eprintln!("[newnewton] Error: Newton auth-token not found.");
-                eprintln!(
-                    "[newnewton] Please run 'newnewton' in your terminal once to complete initial setup,"
-                );
-                eprintln!(
-                    "[newnewton] or set NEWTON_AUTH_TOKEN in your MCP client's environment block."
-                );
+                eprintln!("[newnewton] Interactive TUI requires a terminal on both stdin and stdout.");
+                eprintln!("[newnewton] Use 'newnewton --help' for CLI subcommands or 'newnewton mcp' for MCP mode.");
                 std::process::exit(1);
             }
         }
+    }
+}
+
+async fn run_mcp_mode(token_override: Option<String>) -> Result<()> {
+    let stdin_tty = std::io::stdin().is_terminal();
+
+    let auth_token = match token_override {
+        Some(raw) => {
+            let clean = extract_clean_auth_token(&raw);
+            if clean.is_empty() {
+                eprintln!("[newnewton] Error: Provided --token is empty or invalid.");
+                std::process::exit(1);
+            }
+            clean
+        }
+        None => match Config::resolve_auth_token() {
+            Ok(token) => token,
+            Err(_) => {
+                if stdin_tty {
+                    eprintln!("[newnewton] No Newton auth-token configured. Launching first-time setup...");
+                    let token = setup::run_setup(None)
+                        .await
+                        .map_err(|e| anyhow::anyhow!(e))?;
+                    eprintln!("\n[newnewton] Starting MCP Server stdio JSON-RPC loop...");
+                    token
+                } else {
+                    eprintln!("[newnewton] Error: Newton auth-token not found.");
+                    eprintln!(
+                        "[newnewton] Please run 'newnewton setup <AUTH_TOKEN>' in your terminal once to complete initial setup,"
+                    );
+                    eprintln!(
+                        "[newnewton] or set NEWTON_AUTH_TOKEN in your MCP client's environment block."
+                    );
+                    std::process::exit(1);
+                }
+            }
+        },
     };
 
-    // Load full server configuration with verified auth token
     let config = Arc::new(Config::load_with_token(auth_token).map_err(|e| {
         eprintln!("[newnewton] Configuration error: {}", e);
         anyhow::anyhow!(e)
@@ -164,4 +133,38 @@ async fn main() -> Result<()> {
     server.run().await?;
 
     Ok(())
+}
+
+async fn run_tui_mode(token_override: Option<String>) -> Result<()> {
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        eprintln!("[newnewton] Interactive TUI requires a terminal on both stdin and stdout.");
+        std::process::exit(1);
+    }
+
+    let config = Arc::new(
+        Config::load_optional_auth(token_override).map_err(|e| anyhow::anyhow!(e))?,
+    );
+    let settings = AppSettings::load_or_default();
+
+    tui::run(config, settings).await
+}
+
+async fn run_cli_mode(
+    command: Commands,
+    json: bool,
+    token_override: Option<String>,
+) -> Result<()> {
+    let config = Arc::new(
+        Config::load_optional_auth(token_override.clone()).map_err(|e| anyhow::anyhow!(e))?,
+    );
+    let settings = AppSettings::load_or_default();
+
+    let ctx = CliContext {
+        config,
+        settings,
+        json,
+        token_override,
+    };
+
+    cli::dispatch(command, ctx).await
 }

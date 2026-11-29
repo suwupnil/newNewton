@@ -1,0 +1,17 @@
+PackageIdentifier: suwupnil.newnewton
+PackageVersion: 1.4.0
+InstallerType: zip
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+  - silentWithProgress
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/suwupnil/newNewton/releases/download/v1.4.0/newton-mcp-server-v1.4.0-windows-x86_64.zip
+    InstallerSha256: 87c808f9934b7dea9f55a28539cf393b4a9f8a6fcbaab313e5b5080042d58a90
+ManifestType: installer
+ManifestVersion: 1.7.0
+ExpectedReturnCodes:
+  - InstallerReturnCode: 0
+    ReturnResponse: success

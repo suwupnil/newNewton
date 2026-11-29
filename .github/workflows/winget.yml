@@ -1,0 +1,47 @@
+name: Publish to WinGet
+
+# Submits each GitHub release to the Windows Package Manager community repo
+# (microsoft/winget-pkgs) so users can `winget install suwupnil.newnewton`.
+#
+# Prerequisites (one-time):
+# 1. Secret WINGET_TOKEN — a *classic* Personal Access Token with `public_repo`
+#    and `workflow` scopes (the action forks winget-pkgs and opens PRs under
+#    your account). Fine-grained PATs are not supported.
+# 2. Fork microsoft/winget-pkgs once under the same GitHub account.
+# 3. Bootstrap: the first version of a package must be submitted manually —
+#    the manifests for v1.4.0 live in winget/manifests/ in this repo.
+#    After that PR merges, this workflow auto-submits every release.
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      release-tag:
+        description: "Release tag to publish (e.g. v1.4.0)"
+        required: true
+
+jobs:
+  winget:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for WINGET_TOKEN
+        id: gate
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [ -n "$WINGET_TOKEN" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::WINGET_TOKEN not set — skipping winget submission"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Submit to winget-pkgs
+        if: steps.gate.outputs.ok == 'true'
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: suwupnil.newnewton
+          installers-regex: 'newnewton-mcp-v.*-windows-x86_64\.zip$'
+          release-tag: ${{ inputs.release-tag || github.event.release.tag_name }}
+          token: ${{ secrets.WINGET_TOKEN }}
