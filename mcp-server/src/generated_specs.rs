@@ -36,7 +36,8 @@ pub struct ThemePaletteSpec {
 pub const PORTAL_ORIGIN: &str = "https://my.newtonschool.co";
 pub const SUPABASE_URL: &str = "https://wwxqskccvcpimcgctskm.supabase.co";
 pub const SUPABASE_ANON_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind3eHFza2NjdmNwaW1jZ2N0c2ttIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE3MjM2MjgsImV4cCI6MjEwNzI5OTYyOH0.uEXGkzcIXbqyU5lRnFVyAF0c04YI0SoED6p98EYrbcc";
-pub const SUPABASE_EDGE_FUNCTION_URL: &str = "https://wwxqskccvcpimcgctskm.supabase.co/functions/v1/sync-quizzes";
+pub const SUPABASE_EDGE_FUNCTION_URL: &str =
+    "https://wwxqskccvcpimcgctskm.supabase.co/functions/v1/sync-quizzes";
 
 pub const MENU_REMOTE_URL: &str = "https://ru-print.vercel.app";
 pub const MEAL_WINDOWS: &[MealWindowSpec] = &[
@@ -71,7 +72,7 @@ pub const MEAL_WINDOWS: &[MealWindowSpec] = &[
         start_min: 1170,
         end_min: 1290,
         sf_symbol: "moon.stars.fill",
-    }
+    },
 ];
 pub const COMMON_ITEMS: &[&str] = &[
     "hot milk",
@@ -106,7 +107,7 @@ pub const COMMON_ITEMS: &[&str] = &[
     "steamed rice",
     "jeera rice",
     "ghee rice",
-    "dum pulao sada"
+    "dum pulao sada",
 ];
 pub const COMMON_KEYWORDS: &[&str] = &[
     "milk",
@@ -133,7 +134,7 @@ pub const COMMON_KEYWORDS: &[&str] = &[
     "chocos",
     "sprouts",
     "muesli",
-    "oats"
+    "oats",
 ];
 pub const FALLBACK_MENU_JSON: &str = r#####"{"Monday":{"breakfast":["Mix Fruit","Sandwich","Chocos","Kanda Poha","Sev & Chutney","Hot Milk","Cold Milk (D)","Tea (D)","Coffee Powder","Bread/Butter/Jam"],"lunch":["Curd","Green Salad","Arhar Dal Tarka","Soya Matar Masala","Vonkai Koora","Steamed Rice","Chapati","Semiya Kheer"],"snacks":["Mix Pasta in Red Creamy Sauce","Hot Coffee","Tea (D)"],"dinner":["Cucumber Salad","Punjabi Tamatar Dal","Gobi Aloo Adraki","South Indian Style Potato Fry","Rice","Chapati"]},"Tuesday":{"breakfast":["Banana","Masala Oats","Muesli","Kulcha","Matar","Hot Milk (D)","Cold Milk (D)","Tea (D)","Coffee Powder","Bread/Butter/Jam"],"lunch":["Curd","Cucumber-Carrot Salad","Kadhi Pakora","Menthi Aloo","Kottimir Tamata Pacchadi","Jeera Rice","Chapati"],"snacks":["Mix Veg Pakora","Ketchup","Hot Milk (D)","Tea (D)","Coffee Powder"],"dinner":["Green Salad","Rajma Jammu Style","Bhindi Aloo Do-Pyaza","Beans Coconut Fry","Ghee Rice","Chapati","Ice Cream"]},"Wednesday":{"breakfast":["Watermelon","Dalia","Cornflakes","Veg Uttapam","Sambar & Peanut Chutney","Hot Milk (D)","Cold Milk (D)","Tea (D)","Coffee Powder","Bread/Butter/Jam"],"lunch":["Curd","Green Salad","Veg Kofta Curry","Palak Dal","Dal Tamarind Rasam","Steamed Rice","Chapati","Sweet Boondi"],"snacks":["Aloo Tikki Ragada Chaat","Chutney","Cold Coffee","Tea (D)"],"dinner":["Cucumber Salad","Dal Makhni","Tofu Manchurian","Tomato Pappu","Rice Tossed with Schezwan Sauce","Chapati"]},"Thursday":{"breakfast":["Mix Fruit","Mix Sprout","Chocos","Pav","Missal with Farsan","Hot Milk (D)","Cold Milk (D)","Tea (D)","Coffee Powder","Bread/Butter/Jam"],"lunch":["Curd","Laccha Onion","Matar Paneer","Mix Dal Tarka","Onion Pacchadi","Rice","Chapati"],"snacks":["Jhal Muri","Hot Milk (D)","Tea (D)","Coffee Powder"],"dinner":["Pickle Onion","Chole Masale","Palak Aloo Lasooni","Suran Curry","Plain Rice","Chapati","Kesari Halwa"]},"Friday":{"breakfast":["Banana","Masala Oats","Cornflakes","Ajwaini Poori","Bhandare Aloo","Hot Milk (D)","Cold Milk (D)","Tea (D)","Coffee Powder","Bread/Butter/Jam"],"lunch":["Mix Veg Raita","Cucumber-Carrot Salad","Veg Biriyani","Garlic Chutney","Mirch Ka Salan","Dhaba Dal","Chapati","Ice Cream"],"snacks":["Samosa","Ketchup","Cold Coffee","Tea (D)","Coffee Powder"],"dinner":["Green Salad","Aloo Matar","Kadai Veg","Veg Podi Masala","Jeera Rice","Chapati"]},"Saturday":{"breakfast":["Watermelon","Dalia","Muesli","Dal Paratha","Palak Chana Curry","Hot Milk (D)","Cold Milk (D)","Tea (D)","Coffee Powder","Bread/Butter/Jam"],"lunch":["Curd","Chatpata Pyaaz Salad","Chole Masale","Gobi Capsicum Sukha","Andhra Pappu","Dhania Rice","Chapati"],"snacks":["Paneer Puff","Ketchup","Hot Milk (D)","Tea (D)","Coffee Powder"],"dinner":["Cucumber Salad","Paneer Kadai","Dhuli Moong Dal","Bhendi Dry","Ghee Rice","Chapati","Moti Chur Ladoo"]},"Sunday":{"breakfast":["Mix Fruit","Pan Cake","Chocos","Pyaz Paratha","Curd & Pickle","Cold/Hot Milk (D)","Tea (D)","Coffee Powder","Bread/Butter/Jam"],"lunch":["Curd","Green Salad","Dal Makhni","Acharin Jeera Aloo","Sambar","Roti","Brownie"],"snacks":["Aloo Bonda","Chutney","Cold Coffee","Tea (D)","Coffee Powder"],"dinner":["Green Salad","Menthi Dal Fry","Veg Kofta Curry","Cabbage Coconut","Steamed Rice","Chapati"]}}"#####;
 
@@ -161,7 +162,7 @@ pub const PRACTICAL_MARKERS: &[&str] = &[
     "Studio",
     "Studios",
     "Discussion",
-    "Discussions"
+    "Discussions",
 ];
 pub const SECTION_STRIP_REGEX: &str = r#####"^(.*?)\s*[-–—]\s*([A-Za-z0-9]+)$"#####;
 
@@ -183,21 +184,10 @@ pub const COURSE_ALIASES: &[(&str, &str)] = &[
     ("design and analysis of algorithms", "ADA"),
     ("analysis and design of algorithms", "ADA"),
     ("web development", "Web Dev"),
-    ("database management systems", "DBMS")
+    ("database management systems", "DBMS"),
 ];
 pub const STOP_WORDS: &[&str] = &[
-    "and",
-    "of",
-    "the",
-    "in",
-    "to",
-    "for",
-    "with",
-    "on",
-    "at",
-    "by",
-    "an",
-    "a"
+    "and", "of", "the", "in", "to", "for", "with", "on", "at", "by", "an", "a",
 ];
 
 pub const DEFAULT_LAZY_BASE_DELAY_SEC: f64 = 60.0;

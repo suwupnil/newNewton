@@ -50,7 +50,10 @@ pub async fn execute(_args: AssignmentsArgs, ctx: CliContext) -> Result<()> {
     table.set_header(vec!["Title", "Status", "Deadline", "Hash"]);
 
     for a in &assignments {
-        let title = a.get("title").and_then(|v| v.as_str()).unwrap_or("Untitled");
+        let title = a
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Untitled");
         let status = a
             .get("attempt_status")
             .or_else(|| a.get("status"))

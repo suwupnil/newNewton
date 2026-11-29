@@ -55,9 +55,7 @@ pub async fn execute_setup(args: SetupArgs, ctx: CliContext) -> Result<()> {
         return Ok(());
     }
 
-    setup::run_setup(provided)
-        .await
-        .map_err(|e| anyhow!(e))?;
+    setup::run_setup(provided).await.map_err(|e| anyhow!(e))?;
     Ok(())
 }
 

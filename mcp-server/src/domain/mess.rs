@@ -100,9 +100,7 @@ pub fn classify_day_menu(day: &str, menu: &DayMenu, is_today: bool) -> DayMenuVi
 
 pub fn resolve_day_menu(weekly: &WeeklyMenu, day_arg: Option<&str>) -> DayMenuView {
     let today = today_day_name();
-    let target_day = day_arg
-        .and_then(normalize_day_name)
-        .unwrap_or(today);
+    let target_day = day_arg.and_then(normalize_day_name).unwrap_or(today);
     let is_today = target_day == today;
 
     let day_menu = weekly

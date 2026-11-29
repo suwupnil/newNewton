@@ -543,10 +543,9 @@ pub fn determine_answer_value(active_q: &LiveQuizQuestion, db_q: &SupabaseQuesti
                 .iter()
                 .find(|o| o.id.as_deref() == Some(letter))
                 .and_then(|o| o.text.as_deref());
-            if let (Some(opt_text), Some(mcq)) = (
-                correct_opt_text,
-                active_q.multiple_choice_question.as_ref(),
-            ) {
+            if let (Some(opt_text), Some(mcq)) =
+                (correct_opt_text, active_q.multiple_choice_question.as_ref())
+            {
                 let clean_correct = clean_html_text(opt_text);
                 if !clean_correct.is_empty() {
                     for choice in CHOICE_LETTERS {

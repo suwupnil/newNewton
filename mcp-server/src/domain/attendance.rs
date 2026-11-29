@@ -82,13 +82,19 @@ pub async fn fetch_attendance_report(
     target_opt: Option<f64>,
     course_filter: Option<&str>,
 ) -> Result<AttendanceReport> {
-    let target = target_opt.map(normalize_target).unwrap_or(DEFAULT_ATTENDANCE_TARGET);
+    let target = target_opt
+        .map(normalize_target)
+        .unwrap_or(DEFAULT_ATTENDANCE_TARGET);
     let enrolled = client.get_applied_courses().await?;
 
     let mut grouped: BTreeMap<String, (String, u32, u32)> = BTreeMap::new();
 
     for c in enrolled {
-        let raw_name = if c.title.is_empty() { c.hash.clone() } else { c.title.clone() };
+        let raw_name = if c.title.is_empty() {
+            c.hash.clone()
+        } else {
+            c.title.clone()
+        };
         let base_name = strip_practical_marker(&raw_name);
         let alias = shorten_course_name(&base_name);
 

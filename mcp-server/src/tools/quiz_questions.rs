@@ -4,9 +4,7 @@ use std::sync::Arc;
 
 use crate::api::{NewtonClient, SupabaseClient};
 use crate::mcp::protocol::{CallToolResult, Tool};
-use crate::models::{
-    clean_html_text, determine_answer_value, find_matching_db_question,
-};
+use crate::models::{clean_html_text, determine_answer_value, find_matching_db_question};
 
 pub fn tool_definition() -> Tool {
     Tool {

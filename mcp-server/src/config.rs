@@ -27,7 +27,11 @@ fn strip_bearer_prefix(s: &str) -> &str {
     if trimmed.eq_ignore_ascii_case("bearer") {
         return "";
     }
-    if trimmed.len() > 6 && trimmed.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("bearer")) {
+    if trimmed.len() > 6
+        && trimmed
+            .get(..6)
+            .is_some_and(|p| p.eq_ignore_ascii_case("bearer"))
+    {
         let rest = &trimmed[6..];
         if rest.starts_with(char::is_whitespace) {
             return rest.trim();
@@ -193,17 +197,14 @@ fn extract_clean_auth_token_depth(raw: &str, depth: usize) -> String {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum ThemeMode {
+    #[default]
     Dark,
     Light,
     Ansi,
 }
 
-impl Default for ThemeMode {
-    fn default() -> Self {
-        Self::Dark
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

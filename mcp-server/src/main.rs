@@ -26,7 +26,9 @@ async fn main() -> Result<()> {
             } else if stdout_tty {
                 run_tui_mode(cli.token).await
             } else {
-                eprintln!("[newnewton] Interactive TUI requires a terminal on both stdin and stdout.");
+                eprintln!(
+                    "[newnewton] Interactive TUI requires a terminal on both stdin and stdout."
+                );
                 eprintln!("[newnewton] Use 'newnewton --help' for CLI subcommands or 'newnewton mcp' for MCP mode.");
                 std::process::exit(1);
             }
@@ -112,10 +114,7 @@ async fn run_mcp_mode(token_override: Option<String>) -> Result<()> {
     let client_for_warmup = newton_client.clone();
     tokio::spawn(async move {
         match client_for_warmup.get_parent_course_hash().await {
-            Ok(hash) => eprintln!(
-                "[newnewton] Active parent admin course resolved: {}",
-                hash
-            ),
+            Ok(hash) => eprintln!("[newnewton] Active parent admin course resolved: {}", hash),
             Err(e) => eprintln!(
                 "[newnewton] Warning: Unable to pre-resolve parent course: {}",
                 e
@@ -141,19 +140,14 @@ async fn run_tui_mode(token_override: Option<String>) -> Result<()> {
         std::process::exit(1);
     }
 
-    let config = Arc::new(
-        Config::load_optional_auth(token_override).map_err(|e| anyhow::anyhow!(e))?,
-    );
+    let config =
+        Arc::new(Config::load_optional_auth(token_override).map_err(|e| anyhow::anyhow!(e))?);
     let settings = AppSettings::load_or_default();
 
     tui::run(config, settings).await
 }
 
-async fn run_cli_mode(
-    command: Commands,
-    json: bool,
-    token_override: Option<String>,
-) -> Result<()> {
+async fn run_cli_mode(command: Commands, json: bool, token_override: Option<String>) -> Result<()> {
     let config = Arc::new(
         Config::load_optional_auth(token_override.clone()).map_err(|e| anyhow::anyhow!(e))?,
     );

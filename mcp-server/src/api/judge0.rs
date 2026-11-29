@@ -167,7 +167,7 @@ impl Judge0Client {
     }
 
     fn decode_b64(input: &str) -> Option<String> {
-        let clean = input.replace('\n', "").replace('\r', "").trim().to_string();
+        let clean = input.replace(['\n', '\r'], "").trim().to_string();
         if clean.is_empty() {
             return None;
         }

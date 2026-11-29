@@ -535,9 +535,14 @@ impl NewtonClient {
         assessment_hash: &str,
     ) -> Result<QuizQuestionsResponse> {
         // Step 1: Check instructions and acknowledge honor code if needed
-        if let Ok(instr) = self.get_assessment_instructions(course_hash, assessment_hash).await {
+        if let Ok(instr) = self
+            .get_assessment_instructions(course_hash, assessment_hash)
+            .await
+        {
             if instr.honor_code && !instr.has_acknowledged_honor_code {
-                let _ = self.acknowledge_honor_code(course_hash, assessment_hash).await;
+                let _ = self
+                    .acknowledge_honor_code(course_hash, assessment_hash)
+                    .await;
             }
         }
 
@@ -654,11 +659,7 @@ impl NewtonClient {
         Ok(result)
     }
 
-    pub async fn finalize_quiz(
-        &self,
-        course_hash: &str,
-        assessment_hash: &str,
-    ) -> Result<Value> {
+    pub async fn finalize_quiz(&self, course_hash: &str, assessment_hash: &str) -> Result<Value> {
         let url = format!(
             "{}/api/v1/course/h/{}/assessment/h/{}/questions/?auto_submit=false",
             self.config.lms_base_url, course_hash, assessment_hash

@@ -42,7 +42,8 @@ pub async fn execute(args: MessArgs, ctx: CliContext) -> Result<()> {
 
     if let Some(meal_filter) = args.meal.as_deref() {
         let mf = meal_filter.trim().to_lowercase();
-        view.meals.retain(|m| m.key == mf || m.label.to_lowercase() == mf);
+        view.meals
+            .retain(|m| m.key == mf || m.label.to_lowercase() == mf);
     }
 
     if ctx.json {

@@ -75,12 +75,24 @@ fn test_extract_clean_auth_token_variants() {
     assert_eq!(extract_clean_auth_token("null"), "");
     assert_eq!(extract_clean_auth_token("UNDEFINED"), "");
 
-    assert_eq!(extract_clean_auth_token("eyJhbGciOiJIUzI1NiJ9.abc"), "eyJhbGciOiJIUzI1NiJ9.abc");
+    assert_eq!(
+        extract_clean_auth_token("eyJhbGciOiJIUzI1NiJ9.abc"),
+        "eyJhbGciOiJIUzI1NiJ9.abc"
+    );
     assert_eq!(extract_clean_auth_token("  Bearer   tok_123  "), "tok_123");
     assert_eq!(extract_clean_auth_token("bearer\ttok_456"), "tok_456");
-    assert_eq!(extract_clean_auth_token("\"Bearer tok_quoted\""), "tok_quoted");
-    assert_eq!(extract_clean_auth_token("'bearer tok_single'"), "tok_single");
-    assert_eq!(extract_clean_auth_token("Bearer \"tok_inner_q\""), "tok_inner_q");
+    assert_eq!(
+        extract_clean_auth_token("\"Bearer tok_quoted\""),
+        "tok_quoted"
+    );
+    assert_eq!(
+        extract_clean_auth_token("'bearer tok_single'"),
+        "tok_single"
+    );
+    assert_eq!(
+        extract_clean_auth_token("Bearer \"tok_inner_q\""),
+        "tok_inner_q"
+    );
 
     assert_eq!(
         extract_clean_auth_token(r#"{"token":"Bearer obj_tok_1"}"#),
@@ -201,7 +213,10 @@ fn test_extract_clean_auth_token_variants() {
         extract_clean_auth_token("eyJhbGciOiJIUzI1NiJ9.token:123.sig"),
         "eyJhbGciOiJIUzI1NiJ9.token:123.sig"
     );
-    assert_eq!(extract_clean_auth_token("my_token:abc123"), "my_token:abc123");
+    assert_eq!(
+        extract_clean_auth_token("my_token:abc123"),
+        "my_token:abc123"
+    );
     assert_eq!(
         extract_clean_auth_token("Bearer my_token:abc123"),
         "my_token:abc123"
@@ -215,7 +230,9 @@ fn test_app_settings_defaults_and_roundtrip() {
 
     // Non-existent file yields defaults matching generated_specs
     let defaults = AppSettings::load_from(&settings_path).unwrap();
-    assert!((defaults.attendance_target - generated_specs::DEFAULT_ATTENDANCE_TARGET).abs() < 1e-12);
+    assert!(
+        (defaults.attendance_target - generated_specs::DEFAULT_ATTENDANCE_TARGET).abs() < 1e-12
+    );
     assert!(!defaults.lazy_submit_enabled);
     assert!(
         (defaults.lazy_base_delay_sec - generated_specs::DEFAULT_LAZY_BASE_DELAY_SEC).abs() < 1e-12
@@ -264,7 +281,11 @@ fn test_newton_config_dir_isolation_and_permissions() {
             }
         }
     });
-    fs::write(&cursor_mcp, serde_json::to_string_pretty(&cursor_initial).unwrap()).unwrap();
+    fs::write(
+        &cursor_mcp,
+        serde_json::to_string_pretty(&cursor_initial).unwrap(),
+    )
+    .unwrap();
 
     let host_newton_dir = fake_home.0.join(".config").join("newton");
     fs::create_dir_all(&host_newton_dir).unwrap();
@@ -279,7 +300,10 @@ fn test_newton_config_dir_isolation_and_permissions() {
 
     // 2. Paths resolve under NEWTON_CONFIG_DIR
     assert_eq!(Config::config_dir().unwrap(), isolated_cfg.0);
-    assert_eq!(Config::auth_key_path().unwrap(), isolated_cfg.0.join("auth.key"));
+    assert_eq!(
+        Config::auth_key_path().unwrap(),
+        isolated_cfg.0.join("auth.key")
+    );
     assert_eq!(
         Config::settings_path().unwrap(),
         isolated_cfg.0.join("settings.json")
@@ -290,8 +314,7 @@ fn test_newton_config_dir_isolation_and_permissions() {
     );
 
     // 3. save_to_mcp_configs writes ONLY <NEWTON_CONFIG_DIR>/auth.key and does not touch fake_home
-    let saved_paths =
-        setup::save_to_mcp_configs(r#"{"token":"Bearer isolated_tok_789"}"#).unwrap();
+    let saved_paths = setup::save_to_mcp_configs(r#"{"token":"Bearer isolated_tok_789"}"#).unwrap();
     assert_eq!(saved_paths.len(), 1);
     assert_eq!(
         saved_paths[0],
@@ -418,7 +441,10 @@ fn test_generated_specs_sanity() {
     assert!(generated_specs::SUPABASE_URL.starts_with("https://"));
     assert!(!generated_specs::SUPABASE_ANON_KEY.is_empty());
     assert!(generated_specs::SUPABASE_EDGE_FUNCTION_URL.ends_with("/sync-quizzes"));
-    assert_eq!(generated_specs::MENU_REMOTE_URL, "https://ru-print.vercel.app");
+    assert_eq!(
+        generated_specs::MENU_REMOTE_URL,
+        "https://ru-print.vercel.app"
+    );
 
     assert_eq!(generated_specs::MEAL_WINDOWS.len(), 4);
     assert_eq!(generated_specs::MEAL_WINDOWS[0].key, "breakfast");
@@ -440,7 +466,10 @@ fn test_generated_specs_sanity() {
     }
 
     assert!((generated_specs::DEFAULT_ATTENDANCE_TARGET - 0.75).abs() < 1e-12);
-    assert_eq!(generated_specs::ATTENDANCE_TARGET_PRESETS, &[0.75, 0.80, 0.85]);
+    assert_eq!(
+        generated_specs::ATTENDANCE_TARGET_PRESETS,
+        &[0.75, 0.80, 0.85]
+    );
     assert!(generated_specs::ATTENDANCE_EPSILON > 0.0);
     assert_eq!(generated_specs::MAX_CONCURRENT_REQUESTS, 4);
     assert!(!generated_specs::PRACTICAL_MARKERS.is_empty());
@@ -510,11 +539,15 @@ fn test_cli_try_parse_from_routing() {
     }
 
     assert!(matches!(
-        Cli::try_parse_from(["newnewton", "quizzes", "--refresh"]).unwrap().command,
+        Cli::try_parse_from(["newnewton", "quizzes", "--refresh"])
+            .unwrap()
+            .command,
         Some(Commands::Quizzes(_))
     ));
     assert!(matches!(
-        Cli::try_parse_from(["newnewton", "assignments", "--refresh"]).unwrap().command,
+        Cli::try_parse_from(["newnewton", "assignments", "--refresh"])
+            .unwrap()
+            .command,
         Some(Commands::Assignments(_))
     ));
     let setup_pos = Cli::try_parse_from(["newnewton", "setup", "tok_setup"]).unwrap();
@@ -565,19 +598,27 @@ fn test_cli_try_parse_from_routing() {
         setup_help
     );
     assert!(matches!(
-        Cli::try_parse_from(["newnewton", "whoami"]).unwrap().command,
+        Cli::try_parse_from(["newnewton", "whoami"])
+            .unwrap()
+            .command,
         Some(Commands::Whoami)
     ));
     assert!(matches!(
-        Cli::try_parse_from(["newnewton", "status"]).unwrap().command,
+        Cli::try_parse_from(["newnewton", "status"])
+            .unwrap()
+            .command,
         Some(Commands::Status)
     ));
     assert!(matches!(
-        Cli::try_parse_from(["newnewton", "config", "--show"]).unwrap().command,
+        Cli::try_parse_from(["newnewton", "config", "--show"])
+            .unwrap()
+            .command,
         Some(Commands::Config(_))
     ));
     assert!(matches!(
-        Cli::try_parse_from(["newnewton", "cache", "--clear"]).unwrap().command,
+        Cli::try_parse_from(["newnewton", "cache", "--clear"])
+            .unwrap()
+            .command,
         Some(Commands::Cache(_))
     ));
 }
