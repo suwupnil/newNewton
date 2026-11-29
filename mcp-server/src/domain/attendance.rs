@@ -1,18 +1,35 @@
 use anyhow::Result;
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::api::NewtonClient;
-use crate::generated_specs::{COURSE_ALIASES, DEFAULT_ATTENDANCE_TARGET, PRACTICAL_MARKERS};
+use crate::generated_specs::{
+    COURSE_ALIASES, DEFAULT_ATTENDANCE_TARGET, PRACTICAL_MARKERS, SECTION_STRIP_REGEX,
+};
 
 fn shorten_course_name(raw: &str) -> String {
-    let trimmed = raw.trim();
+    let trimmed: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     for (full, alias) in COURSE_ALIASES {
         if trimmed.eq_ignore_ascii_case(full) {
             return (*alias).to_string();
         }
     }
-    trimmed.to_string()
+    let lower = trimmed.to_lowercase();
+    for (full, alias) in COURSE_ALIASES {
+        let full_lower = full.to_lowercase();
+        if lower == full_lower || lower.starts_with(&full_lower) {
+            return (*alias).to_string();
+        }
+    }
+    trimmed
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComponentAttendance {
+    pub label: String,
+    pub attended: u32,
+    pub total: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -25,6 +42,8 @@ pub struct CourseAttendanceSummary {
     pub can_skip: u32,
     pub classes_needed: u32,
     pub meets_target: bool,
+    #[serde(default)]
+    pub components: Vec<ComponentAttendance>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -62,19 +81,45 @@ pub fn compute_skips_and_needed(attended: u32, total: u32, target: f64) -> (u32,
     }
 }
 
-fn strip_practical_marker(name: &str) -> String {
-    let mut s = name.to_string();
-    for marker in PRACTICAL_MARKERS {
-        let pat = format!("({})", marker);
-        s = s.replace(&pat, "");
-        let pat2 = format!(" - {}", marker);
-        s = s.replace(&pat2, "");
-        let pat3 = format!(" {}", marker);
-        if s.ends_with(&pat3) {
-            s = s[..s.len() - pat3.len()].to_string();
+/// Parses a raw course unit name (e.g. `"Maths I Lab 1 - D"` or `"PSP - D"`)
+/// into `(grouped_base_name, component_label)`.
+pub fn parse_course_unit(name: &str) -> (String, String) {
+    let raw = name.trim();
+    let plain_base = Regex::new(SECTION_STRIP_REGEX)
+        .ok()
+        .and_then(|re| re.captures(raw))
+        .and_then(|caps| caps.get(1))
+        .map(|m| m.as_str().trim().to_string())
+        .unwrap_or_else(|| raw.to_string());
+
+    let markers_pat = PRACTICAL_MARKERS
+        .iter()
+        .map(|m| regex::escape(m))
+        .collect::<Vec<_>>()
+        .join("|");
+    let practical_pat = format!(r"(?i)^(.*?)\s*[-–—:]?\s*\b({})\b\s*(\d*)\s*$", markers_pat);
+
+    if let Ok(re) = Regex::new(&practical_pat) {
+        if let Some(caps) = re.captures(&plain_base) {
+            let base = caps
+                .get(1)
+                .map(|m| m.as_str().split_whitespace().collect::<Vec<_>>().join(" "))
+                .unwrap_or_default();
+            if !base.is_empty() {
+                let marker = caps.get(2).map(|m| m.as_str()).unwrap_or("Lab");
+                let idx = caps.get(3).map(|m| m.as_str()).unwrap_or("");
+                let comp = if idx.is_empty() {
+                    marker.to_string()
+                } else {
+                    format!("{} {}", marker, idx)
+                };
+                return (base, comp);
+            }
         }
     }
-    s.trim().to_string()
+
+    let normalized = plain_base.split_whitespace().collect::<Vec<_>>().join(" ");
+    (normalized, "Lecture".to_string())
 }
 
 pub async fn fetch_attendance_report(
@@ -87,7 +132,8 @@ pub async fn fetch_attendance_report(
         .unwrap_or(DEFAULT_ATTENDANCE_TARGET);
     let enrolled = client.get_applied_courses().await?;
 
-    let mut grouped: BTreeMap<String, (String, u32, u32)> = BTreeMap::new();
+    let mut grouped: BTreeMap<String, (String, u32, u32, Vec<ComponentAttendance>)> =
+        BTreeMap::new();
 
     for c in enrolled {
         let units: Vec<(String, String)> = match client.get_learning_courses(&c.hash).await {
@@ -118,12 +164,15 @@ pub async fn fetch_attendance_report(
         };
 
         for (unit_hash, raw_name) in units {
-            let base_name = strip_practical_marker(&raw_name);
+            let (base_name, comp_label) = parse_course_unit(&raw_name);
             let alias = shorten_course_name(&base_name);
 
             if let Some(filter) = course_filter {
                 let f = filter.trim().to_lowercase();
-                if !raw_name.to_lowercase().contains(&f) && !alias.to_lowercase().contains(&f) {
+                if !raw_name.to_lowercase().contains(&f)
+                    && !alias.to_lowercase().contains(&f)
+                    && !base_name.to_lowercase().contains(&f)
+                {
                     continue;
                 }
             }
@@ -147,9 +196,16 @@ pub async fn fetch_attendance_report(
                     continue;
                 }
 
-                let entry = grouped.entry(alias.clone()).or_insert((base_name, 0, 0));
+                let entry = grouped
+                    .entry(alias.clone())
+                    .or_insert((base_name, 0, 0, Vec::new()));
                 entry.1 += attended;
                 entry.2 += total;
+                entry.3.push(ComponentAttendance {
+                    label: comp_label,
+                    attended,
+                    total,
+                });
             }
         }
     }
@@ -158,7 +214,7 @@ pub async fn fetch_attendance_report(
     let mut overall_attended = 0u32;
     let mut overall_total = 0u32;
 
-    for (alias, (course_name, attended, total)) in grouped {
+    for (alias, (course_name, attended, total, components)) in grouped {
         overall_attended += attended;
         overall_total += total;
         let percentage = if total > 0 {
@@ -176,6 +232,7 @@ pub async fn fetch_attendance_report(
             can_skip,
             classes_needed,
             meets_target: (percentage / 100.0) + 1e-9 >= target,
+            components,
         });
     }
 
