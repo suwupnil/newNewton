@@ -55,10 +55,11 @@ impl SupabaseClient {
         &self.anon_key
     }
 
-    pub async fn get_quiz_solutions(&self, assessment_hash: &str) -> Result<Option<SupabaseQuizRecord>> {
-        let clean_hash = assessment_hash
-            .trim_start_matches("h/")
-            .trim_matches('/');
+    pub async fn get_quiz_solutions(
+        &self,
+        assessment_hash: &str,
+    ) -> Result<Option<SupabaseQuizRecord>> {
+        let clean_hash = assessment_hash.trim_start_matches("h/").trim_matches('/');
 
         let url = format!(
             "{}/rest/v1/quizzes?assessment_hash=eq.{}&select=*",

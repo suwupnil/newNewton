@@ -234,16 +234,24 @@ To upgrade in the future:
 brew upgrade newnewton
 ```
 
-### Windows
+### Windows (winget — Recommended)
 
-Download the Windows binary from the latest
+Windows 10/11 ships with `winget`. Install the MCP server with:
+
+```powershell
+winget install suwupnil.newnewton
+```
+
+Upgrade later with `winget upgrade newnewton`. The binary lands on your user PATH as `newnewton` (aliases `newnewton-mcp` / `newton-mcp-server` are also included for compatibility).
+
+If winget is unavailable, download the Windows binary from the latest
 [GitHub Release](https://github.com/suwupnil/newNewton/releases/latest):
 
 | Platform | Archive |
 | --- | --- |
 | Windows x86_64 | `newnewton-mcp-vVERSION-windows-x86_64.zip` |
 
-Extract the `.zip` file, then add the directory containing `newnewton-mcp.exe` to your system PATH. You can do this via:
+Extract the `.zip` file, then add the directory containing `newnewton.exe` to your system PATH. You can do this via:
 - **Settings** → **System** → **About** → **Advanced system settings** → **Environment Variables**
 - Add the directory to the `Path` variable under **System variables**
 
@@ -271,10 +279,7 @@ with the client over stdio; no port or background service is required.
 {
   "mcpServers": {
     "newnewton": {
-      "command": "newnewton",
-      "env": {
-        "NEWTON_AUTH_TOKEN": "YOUR_NEWTON_AUTH_TOKEN"
-      }
+      "command": "newnewton"
     }
   }
 }
@@ -286,10 +291,7 @@ with the client over stdio; no port or background service is required.
 {
   "mcpServers": {
     "newnewton": {
-      "command": "newnewton",
-      "env": {
-        "NEWTON_AUTH_TOKEN": "YOUR_NEWTON_AUTH_TOKEN"
-      }
+      "command": "newnewton"
     }
   }
 }
@@ -306,8 +308,7 @@ configuration.
 ```bash
 cargo build --release
 ```
-The compiled binary is placed at `target/release/newton-mcp-server` (~5-10 MB, sub-millisecond startup, ~8 MB RSS).
-When packaged for release, it will be renamed to `newnewton-mcp` (or `newnewton-mcp.exe` on Windows).
+The compiled binary is placed at `target/release/newnewton` (~5-10 MB, sub-millisecond startup, ~8 MB RSS). When packaged for release, it is renamed to `newnewton-mcp` (or `newnewton-mcp.exe` on Windows).
 
 ### Run Test Suite
 ```bash
@@ -316,35 +317,21 @@ cargo test
 
 ### Stdio JSON-RPC Execution
 ```bash
-./target/release/newton-mcp-server
+./target/release/newnewton
 ```
 
 ---
 
 ## 7. Client Configuration Examples
 
-Replace `<PATH_TO_REPO>` with the absolute path to your local `newNewton` repository clone (for example `/Users/<username>/Developer/newNewton` or `/home/<username>/projects/newNewton`).
-
-### Antigravity (`~/.gemini/config/mcp_config.json`)
-```json
-{
-  "mcpServers": {
-    "newnewton-lms": {
-      "command": "<PATH_TO_REPO>/mcp-server/target/release/newton-mcp-server"
-    }
-  }
-}
-```
+After installing via Homebrew (`brew install suwupnil/tap/newnewton`) and running `newnewton setup`, the binary is on your `PATH`. The same config works for every user on every platform:
 
 ### Claude Desktop (`claude_desktop_config.json`)
 ```json
 {
   "mcpServers": {
-    "newnewton-lms": {
-      "command": "<PATH_TO_REPO>/mcp-server/target/release/newton-mcp-server",
-      "env": {
-        "NEWTON_AUTH_TOKEN": "YOUR_NEWTON_AUTH_TOKEN"
-      }
+    "newnewton": {
+      "command": "newnewton"
     }
   }
 }
@@ -354,14 +341,38 @@ Replace `<PATH_TO_REPO>` with the absolute path to your local `newNewton` reposi
 ```json
 {
   "mcpServers": {
-    "newnewton-lms": {
-      "command": "<PATH_TO_REPO>/mcp-server/target/release/newton-mcp-server"
+    "newnewton": {
+      "command": "newnewton"
     }
   }
 }
 ```
 
+### Antigravity (`~/.gemini/config/mcp_config.json`)
+```json
+{
+  "mcpServers": {
+    "newnewton": {
+      "command": "newnewton"
+    }
+  }
+}
+```
+
+> **Note**: If your MCP client launches processes with a restricted `PATH` (some versions of Claude Desktop on macOS do not include `/opt/homebrew/bin`), use the absolute path to the Homebrew binary instead — still identical across all Apple Silicon users:
+> ```json
+> "command": "/opt/homebrew/bin/newnewton"
+> ```
+> (Intel Macs: `/usr/local/bin/newnewton`, Linuxbrew: `~/.linuxbrew/.linuxbrew/bin/newnewton`, Windows: full path to `newnewton-mcp.exe`)
+
+> **Local development builds**: If you built from source instead of using Homebrew, point `command` at the dev binary — replace `<PATH_TO_REPO>` with the absolute path to your local `newNewton` repository clone:
+> ```json
+> "command": "<PATH_TO_REPO>/mcp-server/target/release/newnewton"
+> ```
+
 > **Note**: If `NEWTON_AUTH_TOKEN` is not explicitly set in the client's `env` block, the server automatically discovers it from:
-> 1. `.env/auth.key` located in the repository root or current directory
-> 2. `~/.config/newton/auth.key` or `~/.newton/auth.key`
-> 3. Relative to the binary's directory (`../../.env/auth.key`)
+> 1. `NEWTON_AUTH_TOKEN` environment variable
+> 2. `.env/auth.key` located in the repository root or current directory
+> 3. `~/.config/newton/auth.key` or `~/.newton/auth.key` (written by `newnewton setup`)
+> 4. Relative to the binary's directory (`../../.env/auth.key`)
+> 5. `NEWTON_AUTH_TOKEN` inside existing MCP client config files

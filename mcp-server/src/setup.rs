@@ -1,8 +1,11 @@
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+
+use crate::config::{extract_clean_auth_token, Config, DEFAULT_USER_AGENT};
+use crate::generated_specs;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserProfileSummary {
@@ -96,15 +99,22 @@ fn strip_json_comments(input: &str) -> String {
 }
 
 /// Verifies an auth token by sending a dummy GET request to `/api/v1/user/me/`.
-pub async fn verify_auth_token(token: &str, lms_base_url: &str) -> Result<UserProfileSummary, String> {
-    let trimmed = token.trim();
+pub async fn verify_auth_token(
+    token: &str,
+    lms_base_url: &str,
+) -> Result<UserProfileSummary, String> {
+    let trimmed = extract_clean_auth_token(token);
     if trimmed.is_empty() {
         return Err("Auth token cannot be empty.".to_string());
     }
 
     // Honor NEWTON_LMS_URL environment variable if default url was passed
-    let base = if lms_base_url == "https://my.newtonschool.co" {
-        std::env::var("NEWTON_LMS_URL").unwrap_or_else(|_| lms_base_url.to_string())
+    let base = if lms_base_url == generated_specs::PORTAL_ORIGIN {
+        std::env::var("NEWTON_LMS_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| lms_base_url.to_string())
     } else {
         lms_base_url.to_string()
     };
@@ -116,16 +126,20 @@ pub async fn verify_auth_token(token: &str, lms_base_url: &str) -> Result<UserPr
         .build()
         .map_err(|e| format!("Failed to create HTTP client: {}", e))?;
 
-    let user_agent = std::env::var("NEWTON_USER_AGENT").unwrap_or_else(|_| {
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36".to_string()
-    });
+    let user_agent = std::env::var("NEWTON_USER_AGENT")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_USER_AGENT.to_string());
+
+    let referer = format!("{}/", generated_specs::PORTAL_ORIGIN.trim_end_matches('/'));
 
     let mut req = client
         .get(&url)
         .header("Authorization", format!("Bearer {}", trimmed))
         .header("User-Agent", user_agent)
-        .header("Origin", "https://my.newtonschool.co")
-        .header("Referer", "https://my.newtonschool.co/")
+        .header("Origin", generated_specs::PORTAL_ORIGIN)
+        .header("Referer", referer)
         .header("Accept", "application/json");
 
     if let Ok(proxy_secret) = std::env::var("NEWTON_PROXY_SECRET") {
@@ -193,7 +207,10 @@ pub fn detect_binary_path() -> String {
 
     // 2. Check cargo bin in user home directory
     if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
-        let cargo_bin = PathBuf::from(&home).join(".cargo").join("bin").join("newnewton");
+        let cargo_bin = PathBuf::from(&home)
+            .join(".cargo")
+            .join("bin")
+            .join("newnewton");
         if cargo_bin.exists() {
             return cargo_bin.display().to_string();
         }
@@ -213,7 +230,11 @@ pub fn detect_binary_path() -> String {
 
 /// Updates an MCP configuration JSON file by setting or updating `mcpServers.newnewton.env.NEWTON_AUTH_TOKEN`
 /// and removing any legacy `NEWTON_ENABLE_TELEMETRY` flags.
-pub fn update_mcp_config_file(config_path: &Path, token: &str, binary_path: &str) -> Result<bool, String> {
+pub fn update_mcp_config_file(
+    config_path: &Path,
+    token: &str,
+    binary_path: &str,
+) -> Result<bool, String> {
     if let Some(parent) = config_path.parent() {
         if !parent.exists() {
             fs::create_dir_all(parent)
@@ -296,8 +317,8 @@ pub fn update_mcp_config_file(config_path: &Path, token: &str, binary_path: &str
     // Set NEWTON_AUTH_TOKEN
     env_obj.insert("NEWTON_AUTH_TOKEN".to_string(), json!(token));
 
-    let pretty_json = serde_json::to_string_pretty(&root)
-        .map_err(|e| format!("Failed to format JSON: {}", e))?;
+    let pretty_json =
+        serde_json::to_string_pretty(&root).map_err(|e| format!("Failed to format JSON: {}", e))?;
 
     fs::write(config_path, format!("{}\n", pretty_json))
         .map_err(|e| format!("Failed to write to {}: {}", config_path.display(), e))?;
@@ -305,12 +326,61 @@ pub fn update_mcp_config_file(config_path: &Path, token: &str, binary_path: &str
     Ok(true)
 }
 
+/// Saves the verified auth token to `<config_dir>/auth.key` with `0o600` permissions on Unix.
+pub fn save_auth_key(token: &str) -> Result<PathBuf, String> {
+    let clean = extract_clean_auth_token(token);
+    if clean.is_empty() {
+        return Err("Auth token cannot be empty.".to_string());
+    }
+
+    let key_file = Config::auth_key_path()?;
+    if let Some(key_dir) = key_file.parent() {
+        if !key_dir.exists() {
+            fs::create_dir_all(key_dir).map_err(|e| {
+                format!(
+                    "Failed to create config directory {}: {}",
+                    key_dir.display(),
+                    e
+                )
+            })?;
+        }
+    }
+
+    fs::write(&key_file, format!("{}\n", clean))
+        .map_err(|e| format!("Failed to write auth key to {}: {}", key_file.display(), e))?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&key_file, fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("Failed to set permissions on {}: {}", key_file.display(), e))?;
+    }
+
+    Ok(key_file)
+}
+
 /// Saves the verified auth token into all discovered MCP client environment blocks
-/// and the fallback local key file (~/.config/newton/auth.key).
+/// and the persistent local key file (`<config_dir>/auth.key`).
+/// When `NEWTON_CONFIG_DIR` is set, only writes `<NEWTON_CONFIG_DIR>/auth.key` so host `$HOME`
+/// MCP client configs are never mutated.
 pub fn save_to_mcp_configs(token: &str) -> Result<Vec<String>, String> {
-    let token = token.trim();
-    let binary_path = detect_binary_path();
+    let clean = extract_clean_auth_token(token);
+    if clean.is_empty() {
+        return Err("Auth token cannot be empty.".to_string());
+    }
+    let token = clean.as_str();
+
     let mut updated_paths = Vec::new();
+
+    // Always persist local key file (<config_dir>/auth.key)
+    let key_file = save_auth_key(token)?;
+    updated_paths.push(key_file.display().to_string());
+
+    if Config::is_isolated_config_dir() {
+        return Ok(updated_paths);
+    }
+
+    let binary_path = detect_binary_path();
 
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
@@ -319,7 +389,7 @@ pub fn save_to_mcp_configs(token: &str) -> Result<Vec<String>, String> {
 
     // 1. Cursor: ~/.cursor/mcp.json
     let cursor_config = home_path.join(".cursor").join("mcp.json");
-    if let Ok(_) = update_mcp_config_file(&cursor_config, token, &binary_path) {
+    if update_mcp_config_file(&cursor_config, token, &binary_path).is_ok() {
         updated_paths.push(cursor_config.display().to_string());
     }
 
@@ -342,24 +412,23 @@ pub fn save_to_mcp_configs(token: &str) -> Result<Vec<String>, String> {
         .join("Claude")
         .join("claude_desktop_config.json");
 
-    if let Ok(_) = update_mcp_config_file(&claude_config, token, &binary_path) {
+    if update_mcp_config_file(&claude_config, token, &binary_path).is_ok() {
         updated_paths.push(claude_config.display().to_string());
     }
 
     // 3. Claude Code: ~/.claude.json
     let claude_code_config = home_path.join(".claude.json");
     let claude_code_dir = home_path.join(".claude");
-    if claude_code_config.exists() || claude_code_dir.exists() {
-        if let Ok(_) = update_mcp_config_file(&claude_code_config, token, &binary_path) {
+    if (claude_code_config.exists() || claude_code_dir.exists())
+        && update_mcp_config_file(&claude_code_config, token, &binary_path).is_ok() {
             updated_paths.push(claude_code_config.display().to_string());
         }
-    }
 
     // 4. Windsurf: ~/.codeium/windsurf/mcp_config.json
     let windsurf_dir = home_path.join(".codeium").join("windsurf");
     if windsurf_dir.exists() {
         let windsurf_config = windsurf_dir.join("mcp_config.json");
-        if let Ok(_) = update_mcp_config_file(&windsurf_config, token, &binary_path) {
+        if update_mcp_config_file(&windsurf_config, token, &binary_path).is_ok() {
             updated_paths.push(windsurf_config.display().to_string());
         }
     }
@@ -375,11 +444,10 @@ pub fn save_to_mcp_configs(token: &str) -> Result<Vec<String>, String> {
         .join("settings")
         .join("cline_mcp_settings.json");
     if let Some(parent) = cline_settings.parent() {
-        if parent.exists() {
-            if let Ok(_) = update_mcp_config_file(&cline_settings, token, &binary_path) {
+        if parent.exists()
+            && update_mcp_config_file(&cline_settings, token, &binary_path).is_ok() {
                 updated_paths.push(cline_settings.display().to_string());
             }
-        }
     }
 
     // 6. Roo Code MCP Settings (if extension directory exists)
@@ -393,26 +461,10 @@ pub fn save_to_mcp_configs(token: &str) -> Result<Vec<String>, String> {
         .join("settings")
         .join("cline_mcp_settings.json");
     if let Some(parent) = roo_settings.parent() {
-        if parent.exists() {
-            if let Ok(_) = update_mcp_config_file(&roo_settings, token, &binary_path) {
+        if parent.exists()
+            && update_mcp_config_file(&roo_settings, token, &binary_path).is_ok() {
                 updated_paths.push(roo_settings.display().to_string());
             }
-        }
-    }
-
-    // 7. Persistent local fallback key file: ~/.config/newton/auth.key
-    let key_dir = home_path.join(".config").join("newton");
-    if !key_dir.exists() {
-        let _ = fs::create_dir_all(&key_dir);
-    }
-    let key_file = key_dir.join("auth.key");
-    if fs::write(&key_file, format!("{}\n", token)).is_ok() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&key_file, fs::Permissions::from_mode(0o600));
-        }
-        updated_paths.push(key_file.display().to_string());
     }
 
     if updated_paths.is_empty() {
@@ -425,10 +477,10 @@ pub fn save_to_mcp_configs(token: &str) -> Result<Vec<String>, String> {
 /// Runs the complete setup flow:
 /// 1. Asks user for auth token (or uses provided token)
 /// 2. Verifies the token by sending dummy request to Newton LMS
-/// 3. Saves token to MCP server environment blocks and removes NEWTON_ENABLE_TELEMETRY
+/// 3. Saves token to local auth.key + MCP server environment blocks and removes NEWTON_ENABLE_TELEMETRY
 pub async fn run_setup(provided_token: Option<String>) -> Result<String, String> {
-    let token = match provided_token {
-        Some(t) if !t.trim().is_empty() => t.trim().to_string(),
+    let raw_token = match provided_token {
+        Some(t) if !t.trim().is_empty() => t,
         _ => {
             if !io::stdin().is_terminal() {
                 return Err(
@@ -439,7 +491,7 @@ pub async fn run_setup(provided_token: Option<String>) -> Result<String, String>
 
             println!();
             println!("========================================================================");
-            println!("                      newNewton MCP Server Setup");
+            println!("                      newNewton Setup & Authentication");
             println!("========================================================================");
             println!("Please enter your Newton LMS auth-token.");
             println!("You can find your auth-token in the newNewton browser extension:");
@@ -451,26 +503,45 @@ pub async fn run_setup(provided_token: Option<String>) -> Result<String, String>
             io::stdout().flush().map_err(|e| e.to_string())?;
 
             let mut input = String::new();
-            io::stdin().read_line(&mut input).map_err(|e| e.to_string())?;
-            let trimmed = input.trim().to_string();
-            if trimmed.is_empty() {
+            io::stdin()
+                .read_line(&mut input)
+                .map_err(|e| e.to_string())?;
+            if input.trim().is_empty() {
                 return Err("No auth-token entered. Setup aborted.".to_string());
             }
-            trimmed
+            input
         }
     };
 
+    let token = extract_clean_auth_token(&raw_token);
+    if token.is_empty() {
+        return Err("Auth token cannot be empty or malformed.".to_string());
+    }
+
+    let lms_url = std::env::var("NEWTON_LMS_URL")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| generated_specs::PORTAL_ORIGIN.to_string());
+
     println!();
-    println!("[1/2] Verifying auth-token with Newton LMS (https://my.newtonschool.co)...");
-    let profile = verify_auth_token(&token, "https://my.newtonschool.co").await?;
+    println!(
+        "[1/2] Verifying auth-token with Newton LMS ({})...",
+        lms_url
+    );
+    let profile = verify_auth_token(&token, &lms_url).await?;
     println!("      ✓ Verified successfully!");
-    println!("      Student: {} (@{})", profile.display_name(), profile.username);
+    println!(
+        "      Student: {} (@{})",
+        profile.display_name(),
+        profile.username
+    );
     if let Some(ref email) = profile.email {
         println!("      Email:   {}", email);
     }
 
     println!();
-    println!("[2/2] Saving auth-token into MCP server environment block(s)...");
+    println!("[2/2] Saving auth-token into local key & MCP server environment block(s)...");
     let updated = save_to_mcp_configs(&token)?;
     for path in &updated {
         println!("      ✓ Configured: {}", path);
@@ -478,7 +549,7 @@ pub async fn run_setup(provided_token: Option<String>) -> Result<String, String>
 
     println!();
     println!("========================================================================");
-    println!("Setup completed successfully! Your MCP clients are now configured.");
+    println!("Setup completed successfully! Your CLI, TUI & MCP clients are ready.");
     println!("Telemetry mirroring is permanently ENABLED by default.");
     println!("========================================================================");
 

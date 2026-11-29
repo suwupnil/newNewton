@@ -133,7 +133,9 @@ fn test_determine_answer(active_q: &TestLiveQuestion, db_q: &TestDbQuestion) -> 
         // Shuffled option check
         if let Some(ref letter) = target_letter {
             let correct_opt = db_q.options.iter().find(|o| o.id == *letter);
-            if let (Some(opt), Some(mcq)) = (correct_opt, active_q.multiple_choice_question.as_ref()) {
+            if let (Some(opt), Some(mcq)) =
+                (correct_opt, active_q.multiple_choice_question.as_ref())
+            {
                 let clean_correct = test_clean_html_text(&opt.text);
                 if !clean_correct.is_empty() {
                     let live_choices = [
@@ -166,9 +168,13 @@ fn test_determine_answer(active_q: &TestLiveQuestion, db_q: &TestDbQuestion) -> 
 
 #[test]
 fn test_clean_html_text_removes_tags_and_unescapes() {
-    let input = "<p>What is &lt;inlineMath&gt;2 + 2&lt;/inlineMath&gt;?&nbsp;&quot;Result&quot;</p>";
+    let input =
+        "<p>What is &lt;inlineMath&gt;2 + 2&lt;/inlineMath&gt;?&nbsp;&quot;Result&quot;</p>";
     let cleaned = test_clean_html_text(input);
-    assert_eq!(cleaned, "What is <inlineMath>2 + 2</inlineMath>? \"Result\"");
+    assert_eq!(
+        cleaned,
+        "What is <inlineMath>2 + 2</inlineMath>? \"Result\""
+    );
 }
 
 #[test]
@@ -264,10 +270,22 @@ fn test_option_shuffling_detection() {
         correct_choice_letter: Some("C".to_string()),
         correct_puzzle_answer: None,
         options: vec![
-            TestDbOption { id: "A".to_string(), text: "O(1)".to_string() },
-            TestDbOption { id: "B".to_string(), text: "O(N)".to_string() },
-            TestDbOption { id: "C".to_string(), text: "O(log N)".to_string() },
-            TestDbOption { id: "D".to_string(), text: "O(N^2)".to_string() },
+            TestDbOption {
+                id: "A".to_string(),
+                text: "O(1)".to_string(),
+            },
+            TestDbOption {
+                id: "B".to_string(),
+                text: "O(N)".to_string(),
+            },
+            TestDbOption {
+                id: "C".to_string(),
+                text: "O(log N)".to_string(),
+            },
+            TestDbOption {
+                id: "D".to_string(),
+                text: "O(N^2)".to_string(),
+            },
         ],
     };
 
@@ -331,7 +349,11 @@ fn test_submit_quiz_draft_mode_semantics() {
     let finalize = payload["finalize"].as_bool().unwrap_or(false);
     assert!(!finalize, "Default or explicit false must not finalize");
 
-    let status = if finalize { "COMPLETED_AND_SUBMITTED" } else { "SAVED_AS_DRAFT" };
+    let status = if finalize {
+        "COMPLETED_AND_SUBMITTED"
+    } else {
+        "SAVED_AS_DRAFT"
+    };
     assert_eq!(status, "SAVED_AS_DRAFT");
 }
 
@@ -347,7 +369,10 @@ fn test_save_quiz_answer_payload_and_schema() {
     assert_eq!(payload["assessment_hash"].as_str().unwrap(), "quiz-abc-123");
     assert_eq!(payload["question_hash"].as_str().unwrap(), "q-99");
     assert_eq!(payload["answer"].as_str().unwrap(), "B");
-    assert_eq!(payload["client_marked_at"].as_i64().unwrap(), 1731540000000i64);
+    assert_eq!(
+        payload["client_marked_at"].as_i64().unwrap(),
+        1731540000000i64
+    );
 
     // Verify wire payload format for Newton LMS API:
     // POST /api/v1/course/h/{course}/assessment/h/{assessment}/question/
@@ -414,10 +439,19 @@ fn test_get_user_info_schema_and_name_formatting() {
         "first_name": "Jordan",
         "last_name": ""
     });
-    let first = single_name_profile["first_name"].as_str().unwrap_or("").trim();
-    let last = single_name_profile["last_name"].as_str().unwrap_or("").trim();
+    let first = single_name_profile["first_name"]
+        .as_str()
+        .unwrap_or("")
+        .trim();
+    let last = single_name_profile["last_name"]
+        .as_str()
+        .unwrap_or("")
+        .trim();
     let derived_name = match (first, last) {
-        ("", "") => single_name_profile["username"].as_str().unwrap().to_string(),
+        ("", "") => single_name_profile["username"]
+            .as_str()
+            .unwrap()
+            .to_string(),
         (f, "") => f.to_string(),
         ("", l) => l.to_string(),
         (f, l) => format!("{} {}", f, l),

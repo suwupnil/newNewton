@@ -90,7 +90,8 @@ fn test_json_lenient_comments_parsing() {
 
 #[test]
 fn test_corrupted_json_preserves_backup_without_data_loss() {
-    let tmp_dir = std::env::temp_dir().join(format!("newnewton_corrupt_test_{}", std::process::id()));
+    let tmp_dir =
+        std::env::temp_dir().join(format!("newnewton_corrupt_test_{}", std::process::id()));
     let _ = fs::create_dir_all(&tmp_dir);
     let mcp_path = tmp_dir.join("mcp.json");
     let bak_path = tmp_dir.join("mcp.json.bak");
@@ -108,7 +109,8 @@ fn test_corrupted_json_preserves_backup_without_data_loss() {
 
 #[test]
 fn test_resolve_auth_token_from_mcp_config() {
-    let tmp_dir = std::env::temp_dir().join(format!("newnewton_mcp_res_test_{}", std::process::id()));
+    let tmp_dir =
+        std::env::temp_dir().join(format!("newnewton_mcp_res_test_{}", std::process::id()));
     let cursor_dir = tmp_dir.join(".cursor");
     let _ = fs::create_dir_all(&cursor_dir);
 

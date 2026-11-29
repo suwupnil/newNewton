@@ -1,0 +1,20 @@
+PackageIdentifier: suwupnil.newnewton
+PackageVersion: 1.4.0
+PackageLocale: en-US
+Publisher: suwupnil
+PublisherUrl: https://github.com/suwupnil
+PackageName: newNewton MCP
+PackageUrl: https://github.com/suwupnil/newNewton
+License: Unlicense
+LicenseUrl: https://github.com/suwupnil/newNewton/blob/main/LICENSE
+Moniker: newnewton
+ShortDescription: Newton LMS MCP server for AI agents
+Description: High-performance Rust MCP server for the Newton School of Technology LMS. Exposes curriculum scope checking, assignment solving, quiz discovery and submission, attendance tracking, and more to MCP-compatible AI clients over stdio.
+ManifestType: default
+ManifestVersion: 1.7.0
+Tags:
+  - mcp
+  - lms
+  - newton
+  - education
+  - ai

@@ -1,0 +1,169 @@
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+use crate::api::NewtonClient;
+use crate::generated_specs::{COURSE_ALIASES, DEFAULT_ATTENDANCE_TARGET, PRACTICAL_MARKERS};
+
+fn shorten_course_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    for (full, alias) in COURSE_ALIASES {
+        if trimmed.eq_ignore_ascii_case(full) {
+            return (*alias).to_string();
+        }
+    }
+    trimmed.to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CourseAttendanceSummary {
+    pub course_name: String,
+    pub alias: String,
+    pub attended: u32,
+    pub total: u32,
+    pub percentage: f64,
+    pub can_skip: u32,
+    pub classes_needed: u32,
+    pub meets_target: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AttendanceReport {
+    pub target: f64,
+    pub overall_attended: u32,
+    pub overall_total: u32,
+    pub overall_percentage: f64,
+    pub overall_can_skip: u32,
+    pub overall_classes_needed: u32,
+    pub courses: Vec<CourseAttendanceSummary>,
+}
+
+pub fn normalize_target(raw: f64) -> f64 {
+    if raw > 1.0 && raw <= 100.0 {
+        (raw / 100.0).clamp(0.01, 0.99)
+    } else if raw > 0.0 && raw < 1.0 {
+        raw.clamp(0.01, 0.99)
+    } else {
+        DEFAULT_ATTENDANCE_TARGET
+    }
+}
+
+pub fn compute_skips_and_needed(attended: u32, total: u32, target: f64) -> (u32, u32) {
+    if total == 0 {
+        return (0, 0);
+    }
+    let ratio = attended as f64 / total as f64;
+    if ratio + 1e-9 >= target {
+        let max_total = (attended as f64 / target).floor() as u32;
+        (max_total.saturating_sub(total), 0)
+    } else {
+        let needed = ((target * total as f64 - attended as f64) / (1.0 - target)).ceil() as u32;
+        (0, needed.max(1))
+    }
+}
+
+fn strip_practical_marker(name: &str) -> String {
+    let mut s = name.to_string();
+    for marker in PRACTICAL_MARKERS {
+        let pat = format!("({})", marker);
+        s = s.replace(&pat, "");
+        let pat2 = format!(" - {}", marker);
+        s = s.replace(&pat2, "");
+        let pat3 = format!(" {}", marker);
+        if s.ends_with(&pat3) {
+            s = s[..s.len() - pat3.len()].to_string();
+        }
+    }
+    s.trim().to_string()
+}
+
+pub async fn fetch_attendance_report(
+    client: &NewtonClient,
+    target_opt: Option<f64>,
+    course_filter: Option<&str>,
+) -> Result<AttendanceReport> {
+    let target = target_opt
+        .map(normalize_target)
+        .unwrap_or(DEFAULT_ATTENDANCE_TARGET);
+    let enrolled = client.get_applied_courses().await?;
+
+    let mut grouped: BTreeMap<String, (String, u32, u32)> = BTreeMap::new();
+
+    for c in enrolled {
+        let raw_name = if c.title.is_empty() {
+            c.hash.clone()
+        } else {
+            c.title.clone()
+        };
+        let base_name = strip_practical_marker(&raw_name);
+        let alias = shorten_course_name(&base_name);
+
+        if let Some(filter) = course_filter {
+            let f = filter.trim().to_lowercase();
+            if !raw_name.to_lowercase().contains(&f) && !alias.to_lowercase().contains(&f) {
+                continue;
+            }
+        }
+
+        let url_path = format!("/api/v1/course/h/{}/user_attendance/", c.hash);
+        if let Ok(val) = client.get_json::<serde_json::Value>(&url_path).await {
+            let attended = val
+                .get("attended_classes")
+                .or_else(|| val.get("present_count"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32;
+            let total = val
+                .get("total_classes")
+                .or_else(|| val.get("total_count"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32;
+
+            let entry = grouped.entry(alias.clone()).or_insert((base_name, 0, 0));
+            entry.1 += attended;
+            entry.2 += total;
+        }
+    }
+
+    let mut courses = Vec::new();
+    let mut overall_attended = 0u32;
+    let mut overall_total = 0u32;
+
+    for (alias, (course_name, attended, total)) in grouped {
+        overall_attended += attended;
+        overall_total += total;
+        let percentage = if total > 0 {
+            (attended as f64 / total as f64) * 100.0
+        } else {
+            100.0
+        };
+        let (can_skip, classes_needed) = compute_skips_and_needed(attended, total, target);
+        courses.push(CourseAttendanceSummary {
+            course_name,
+            alias,
+            attended,
+            total,
+            percentage,
+            can_skip,
+            classes_needed,
+            meets_target: (percentage / 100.0) + 1e-9 >= target,
+        });
+    }
+
+    let overall_percentage = if overall_total > 0 {
+        (overall_attended as f64 / overall_total as f64) * 100.0
+    } else {
+        100.0
+    };
+    let (overall_can_skip, overall_classes_needed) =
+        compute_skips_and_needed(overall_attended, overall_total, target);
+
+    Ok(AttendanceReport {
+        target,
+        overall_attended,
+        overall_total,
+        overall_percentage,
+        overall_can_skip,
+        overall_classes_needed,
+        courses,
+    })
+}

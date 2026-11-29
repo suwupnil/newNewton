@@ -1,6 +1,8 @@
 pub mod client;
 pub mod jev;
 pub mod judge0;
+pub mod mess;
+pub mod quiz_ext;
 pub mod supabase;
 pub mod telemetry;
 

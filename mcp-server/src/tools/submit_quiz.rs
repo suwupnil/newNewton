@@ -108,7 +108,10 @@ pub async fn execute(client: &Arc<NewtonClient>, args: Value) -> CallToolResult 
         Err(_) => parent_hash.clone(),
     };
 
-    let finalize = args.get("finalize").and_then(|f| f.as_bool()).unwrap_or(false);
+    let finalize = args
+        .get("finalize")
+        .and_then(|f| f.as_bool())
+        .unwrap_or(false);
 
     let answers: Vec<AnswerInput> = args
         .get("answers")

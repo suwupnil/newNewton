@@ -1,0 +1,21 @@
+[package]
+name = "newnewton-e2e"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Explicitly isolate from mcp-server/Cargo.toml & Cargo.lock
+[workspace]
+
+[dependencies]
+anyhow = "1.0"
+axum = "0.8"
+base64 = "0.22"
+libc = "0.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tempfile = "3.27"
+tokio = { version = "1.41", features = ["full"] }
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
