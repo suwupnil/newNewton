@@ -92,17 +92,27 @@ newNewton/
 │           ├── Info.plist
 │           ├── SafariWebExtensionHandler.swift # Native messaging bridge for Safari
 │           └── Resources/                      # FLATTENED extension bundle for Xcode synchronized root group
-├── mcp-server/                                 # High-performance Rust MCP Server (stdio JSON-RPC)
-│   ├── Cargo.toml                              # Rust dependencies & crate setup
-│   ├── README.md                               # Complete MCP server manual & tool catalog
+├── mcp-server/                                 # Unified Rust binary: CLI + TUI + MCP server (`newnewton`)
+│   ├── Cargo.toml                              # Rust dependencies & crate setup (bin name: `newnewton`)
+│   ├── README.md                               # CLI/TUI/MCP manual, install guide & tool catalog
 │   ├── tests/                                  # Integration & unit test suites
 │   └── src/
-│       ├── main.rs                             # Server entry point
-│       ├── config.rs                           # Auth token, env vars & telemetry toggle
-│       ├── models.rs                           # Strongly typed LMS & Judge0 schemas
-│       ├── api/                                # LMS, Judge0, Jev, and Telemetry API clients
+│       ├── main.rs                             # Entry point: auto-routes TTY→TUI, pipe→MCP, args→CLI
+│       ├── cli/                                # One-shot subcommands (mess, attendance, quizzes, assignments, …)
+│       ├── tui/                                # Ratatui interactive dashboard (5 tabs, mouse support)
+│       ├── domain/                             # Pure business logic (mess, attendance, quiz, assignments)
+│       ├── api/                                # LMS, Judge0, Jev, Mess, Supabase & Telemetry clients
 │       ├── mcp/                                # JSON-RPC 2.0 protocol & async stdio event loop
-│       └── tools/                              # All 9 exposed MCP tools
+│       ├── tools/                              # All 15 exposed MCP tools
+│       ├── config.rs                           # Auth token resolution, env vars & settings
+│       ├── models.rs                           # Strongly typed LMS & Judge0 schemas
+│       └── setup.rs                            # Interactive token verify & MCP-config persistence
+├── winget/                                     # WinGet manifests for `suwupnil.newnewton`
+│   ├── README.md                               # One-time submission & WINGET_TOKEN setup guide
+│   └── manifests/s/uw/suwupnil/newnewton/      # Mirrors microsoft/winget-pkgs layout per version
+├── public/                                     # Vite landing-page assets
+│   └── screenshots/                            # README images: popup-*.png (extension), tui-*.png (CLI)
+├── index.html / src/ / package.json            # Vite web shell demoing the extension popup UI
 └── supabase/                                   # Supabase Backend
     ├── schema.sql                              # public.quizzes DDL & RLS policies
     └── functions/sync-quizzes/index.ts         # Deno Edge Function (ARCHIVE_ONE & SYNC_ALL)
@@ -244,6 +254,12 @@ Before concluding any coding turn in this repository, verify:
 - [ ] Did you update **`AGENTS.md`** and **`CONTRIBUTING.md`** to reflect any new files or architectural changes?
 
 ## 10. Living Context & Architectural Decision Ledger
+
+- **2026-11-30 — README Overhaul with Screenshots, Mermaid Quiz-Flow Diagram & WinGet Manifests**:
+  - Rewrote root `README.md` as a simple, screenshot-driven doc: extension popup shown as a single side-by-side composite (`public/screenshots/popup-grid.png`, generated from `popup-{mess,attendance,mystery}.png` via a CoreGraphics Swift script) and one live TUI capture (`tui-mess.png` taken via `screencapture -l<CGWindowID>` against a real Terminal window), plus a Mermaid diagram of the quiz answer pipeline (extension → `sync-quizzes` Edge Function → Supabase `quizzes` table → `get_quiz_questions`/`submit_quiz_answers`).
+  - Added `winget/` — prebuilt manifests for `suwupnil.newnewton` v1.4.0 (portable zip, user scope) to be PR'd into `microsoft/winget-pkgs`; `.github/workflows/winget.yml` auto-submits future releases via `vedantmgoyal9/winget-releaser` once `WINGET_TOKEN` secret + fork exist.
+  - Windows release zips now ship `newnewton.exe`, `newnewton-mcp.exe`, AND `newton-mcp-server.exe` so older configs keep working.
+  - Updated `mcp-server/README.md` for the unified binary (title, TUI/CLI command table, `--json`/`--token` flags) and fixed stale `newton-mcp-server` binary names → `newnewton`.
 
 - **2026-11-29 — Unified CLI + TUI Dashboard (v1.5.0), Released via Homebrew**:
   - Merged `feat/cli-tui` branch into `main` and released as **v1.5.0**.

@@ -1,6 +1,10 @@
-# Newton LMS Assignment Solver MCP Server
+# newNewton — Unified CLI, TUI & MCP Server
 
-A high-performance, low-memory Model Context Protocol (MCP) server written in **Rust** that exposes Newton School LMS (`my.newtonschool.co`) coding assignments, remote Judge0 execution, curriculum scope analysis, student coding style emulation, and automated grading to LLM agents over standard stdio JSON-RPC.
+A high-performance, low-memory toolkit written in **Rust** for Newton School of Technology (`my.newtonschool.co`). One binary gives you:
+
+- An **interactive terminal dashboard (TUI)** for mess menu, attendance, quizzes, and assignments
+- A **scriptable CLI** with JSON output for every feature
+- A **Model Context Protocol (MCP) server** over stdio JSON-RPC that exposes coding assignments, remote Judge0 execution, curriculum scope analysis, student coding style emulation, automated grading, and Supabase-powered quiz solving to LLM agents
 
 ---
 
@@ -233,6 +237,30 @@ To upgrade in the future:
 ```bash
 brew upgrade newnewton
 ```
+
+### Terminal Dashboard (TUI) & CLI Commands
+
+After setup, the same binary works as your everyday campus companion:
+
+```bash
+newnewton            # opens the interactive TUI dashboard (mess, attendance, quizzes, assignments, settings)
+newnewton tui        # same, explicit
+newnewton mcp        # start the MCP stdio server (used by AI clients)
+```
+
+One-shot commands (all support `--json` for machine-readable output and `--token` to override auth):
+
+| Command | What it does |
+| --- | --- |
+| `newnewton mess [--day today\|monday…] [--meal lunch…] [--refresh]` | Campus mess menu with live "serving now" status |
+| `newnewton attendance` | Subject attendance %, skip budgets, recovery targets |
+| `newnewton quizzes` | Discover, inspect, archive, sync, or submit quizzes |
+| `newnewton assignments` | Browse, scope-check, run, or submit coding assignments |
+| `newnewton whoami` | Show authenticated student profile |
+| `newnewton status` | Auth, proxy, telemetry, and update status |
+| `newnewton config` / `newnewton cache` | View settings / inspect local cache |
+
+The TUI supports mouse input, scroll/drag text selection, per-day mess browsing, clickable attendance targets (75/80/85%), and lazy-submit controls for quizzes.
 
 ### Windows (winget — Recommended)
 
