@@ -61,6 +61,7 @@ swift_dict() {
 
 COMMON_ITEMS="$(swift_array "$(jq '.commonItems' "$DEFS/mess-rules.json")")"
 COMMON_KEYWORDS="$(swift_array "$(jq '.commonKeywords' "$DEFS/mess-rules.json")")"
+MAIN_DISH_KEYWORDS="$(swift_array "$(jq '.mainDishKeywords // []' "$DEFS/mess-rules.json")")"
 PRACTICAL_MARKERS="$(swift_array "$(jq '.practicalMarkers' "$DEFS/attendance-rules.json")")"
 COURSE_ALIASES="$(swift_dict "$ALIAS_MAP")"
 BASE_DELAY="$(jq -r '.macLazySubmit.baseDelaySec' "$DEFS/supabase-config.json")"
@@ -102,6 +103,7 @@ export const DAY_SHORT_NAMES = MESS_SPEC.dayShortNames || ['Mon', 'Tue', 'Wed', 
 export const MEAL_WINDOWS = MESS_SPEC.meals || MESS_SPEC.mealWindows || [];
 export const COMMON_ITEMS_SET = new Set((MESS_SPEC.commonItems || []).map((i) => i.toLowerCase().trim()));
 export const COMMON_KEYWORDS = (MESS_SPEC.commonKeywords || []).map((k) => k.toLowerCase().trim());
+export const MAIN_DISH_KEYWORDS = (MESS_SPEC.mainDishKeywords || []).map((k) => k.toLowerCase().trim());
 
 export const DEFAULT_ATTENDANCE_TARGET = ATTENDANCE_SPEC.defaultTarget ?? 0.75;
 export const ATTENDANCE_TARGET_OPTIONS = ATTENDANCE_SPEC.targetPresets ?? ATTENDANCE_SPEC.targetOptions ?? [0.75, 0.8, 0.85];
@@ -134,6 +136,7 @@ export function isSecondaryDish(dishName) {
   if (!dishName || typeof dishName !== 'string') return false;
   const normalized = dishName.toLowerCase().trim();
   if (COMMON_ITEMS_SET.has(normalized)) return true;
+  if (MAIN_DISH_KEYWORDS.some((kw) => normalized.includes(kw))) return false;
   return COMMON_KEYWORDS.some((kw) => normalized.includes(kw));
 }
 
@@ -185,6 +188,9 @@ $COMMON_ITEMS
     public static let commonKeywords: [String] = [
 $COMMON_KEYWORDS
     ]
+    public static let mainDishKeywords: [String] = [
+$MAIN_DISH_KEYWORDS
+    ]
     public static let defaultAttendanceTarget: Double = $DEFAULT_TARGET
     public static let attendanceTargetPresets: [Double] = [$TARGET_PRESETS]
     public static let attendanceEpsilon: Double = $ATTENDANCE_EPSILON
@@ -235,6 +241,7 @@ RUST_MEAL_WINDOWS="$(jq -r '
 
 RUST_COMMON_ITEMS="$(rust_str_array "$(jq '.commonItems' "$DEFS/mess-rules.json")")"
 RUST_COMMON_KEYWORDS="$(rust_str_array "$(jq '.commonKeywords' "$DEFS/mess-rules.json")")"
+RUST_MAIN_DISH_KEYWORDS="$(rust_str_array "$(jq '.mainDishKeywords // []' "$DEFS/mess-rules.json")")"
 
 RUST_DEFAULT_TARGET="$(rust_f64 "$(jq '.defaultTarget' "$DEFS/attendance-rules.json")")"
 RUST_TARGET_PRESETS="$(jq -r '[.targetPresets[] | tostring | if test("[.eE]") then . else . + ".0" end] | join(", ")' "$DEFS/attendance-rules.json")"
@@ -325,6 +332,9 @@ $RUST_COMMON_ITEMS
 ];
 pub const COMMON_KEYWORDS: &[&str] = &[
 $RUST_COMMON_KEYWORDS
+];
+pub const MAIN_DISH_KEYWORDS: &[&str] = &[
+$RUST_MAIN_DISH_KEYWORDS
 ];
 
 pub const DEFAULT_ATTENDANCE_TARGET: f64 = $RUST_DEFAULT_TARGET;

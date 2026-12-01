@@ -55,7 +55,10 @@ public enum NewtonSpecs {
         "steamed rice",
         "jeera rice",
         "ghee rice",
-        "dum pulao sada"
+        "dum pulao sada",
+        "laccha onion",
+        "shahi tukra",
+        "curd rice"
     ]
     public static let commonKeywords: [String] = [
         "milk",
@@ -63,6 +66,7 @@ public enum NewtonSpecs {
         "coffee",
         "bread",
         "chapati",
+        "roti",
         "rice",
         "salad",
         "chutney",
@@ -71,6 +75,10 @@ public enum NewtonSpecs {
         "sambar",
         "pickle",
         "curd",
+        "raita",
+        "pachadi",
+        "chaas",
+        "lassi",
         "fruit",
         "fruits",
         "watermelon",
@@ -82,7 +90,42 @@ public enum NewtonSpecs {
         "chocos",
         "sprouts",
         "muesli",
-        "oats"
+        "oats",
+        "kheer",
+        "mousse",
+        "ice cream",
+        "donut",
+        "pastry",
+        "dessert",
+        "meetha",
+        "halwa",
+        "laddu",
+        "burfi",
+        "jalebi",
+        "rasgulla",
+        "jamun",
+        "kulfi",
+        "falooda",
+        "sitaphal",
+        "churma",
+        "petha",
+        "thandai",
+        "shrikhand",
+        "basundi",
+        "rabri"
+    ]
+    public static let mainDishKeywords: [String] = [
+        "lemon rice",
+        "tamarind rice",
+        "coconut rice",
+        "mango rice",
+        "pepper rice",
+        "sambar rice",
+        "rasam rice",
+        "fried rice",
+        "pulao",
+        "biryani",
+        "khichdi"
     ]
     public static let defaultAttendanceTarget: Double = 0.75
     public static let attendanceTargetPresets: [Double] = [0.75, 0.80, 0.85]

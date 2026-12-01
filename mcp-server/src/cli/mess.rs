@@ -1,6 +1,5 @@
 use anyhow::Result;
 use clap::Args;
-use comfy_table::{Cell, Color, Table};
 
 use super::CliContext;
 use crate::api::mess::fetch_weekly_menu;
@@ -36,7 +35,7 @@ fn resolve_day_alias(day: Option<&str>) -> Option<String> {
 }
 
 pub async fn execute(args: MessArgs, ctx: CliContext) -> Result<()> {
-    let weekly = fetch_weekly_menu(None).await?;
+    let weekly = fetch_weekly_menu(None, args.refresh).await?;
     let day_opt = resolve_day_alias(args.day.as_deref());
     let mut view = resolve_day_menu(&weekly, day_opt.as_deref());
 
@@ -51,39 +50,96 @@ pub async fn execute(args: MessArgs, ctx: CliContext) -> Result<()> {
         return Ok(());
     }
 
-    println!("Campus Mess Menu — {}", view.day.to_uppercase());
-    let mut table = Table::new();
-    table.set_header(vec!["Meal", "Window", "Main Dishes", "Sides / Staples"]);
+    let term_w = crossterm::terminal::size()
+        .map(|(w, _)| w as usize)
+        .unwrap_or(100)
+        .max(50);
+    let is_today = view.day.eq_ignore_ascii_case(&today_day_name());
 
-    for meal in &view.meals {
-        let label = if meal.is_live {
-            format!("● {} (LIVE)", meal.label)
+    println!(
+        "\x1b[1mCampus Mess Menu\x1b[0m — {}{}",
+        view.day.to_uppercase(),
+        if is_today { " (today)" } else { "" }
+    );
+
+    let label_w = view
+        .meals
+        .iter()
+        .map(|m| m.label.chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(4);
+
+    for (i, meal) in view.meals.iter().enumerate() {
+        if i > 0 {
+            println!();
+        }
+
+        let live_badge = if meal.is_live {
+            "  \x1b[32m● LIVE\x1b[0m"
         } else {
-            meal.label.clone()
+            ""
         };
-        let label_cell = if meal.is_live {
-            Cell::new(label).fg(Color::Green)
-        } else {
-            Cell::new(label)
-        };
-        let main_str = if meal.main_dishes.is_empty() {
-            "—".to_string()
-        } else {
-            meal.main_dishes.join(", ")
-        };
-        let side_str = if meal.side_dishes.is_empty() {
-            "—".to_string()
-        } else {
-            meal.side_dishes.join(", ")
-        };
-        table.add_row(vec![
-            label_cell,
-            Cell::new(&meal.time_range),
-            Cell::new(main_str),
-            Cell::new(side_str),
-        ]);
+        println!(
+            "\x1b[1m{:width$}\x1b[0m  {}{}",
+            meal.label,
+            meal.time_range,
+            live_badge,
+            width = label_w
+        );
+
+        let indent = 4;
+        let text_w = term_w.saturating_sub(indent + 9).max(20);
+        if meal.main_dishes.is_empty() && meal.side_dishes.is_empty() {
+            println!("{:indent$}—", "", indent = indent);
+            continue;
+        }
+        for (tag, dishes) in [
+            ("Main: ", &meal.main_dishes),
+            ("Sides: ", &meal.side_dishes),
+        ] {
+            if tag == "Main: " && dishes.is_empty() {
+                continue;
+            }
+            let joined = if dishes.is_empty() {
+                "—".to_string()
+            } else {
+                dishes.join(", ")
+            };
+            let mut first = true;
+            for chunk in wrap_text(&joined, text_w) {
+                if first {
+                    println!("{:indent$}{:<7}{}", "", tag, chunk, indent = indent);
+                    first = false;
+                } else {
+                    println!("{:indent$}       {}", "", chunk, indent = indent);
+                }
+            }
+        }
     }
-
-    println!("{table}");
     Ok(())
+}
+
+fn wrap_text(text: &str, width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut cur = String::new();
+    for word in text.split(' ') {
+        let word = word.trim();
+        if word.is_empty() {
+            continue;
+        }
+        if cur.is_empty() {
+            cur.push_str(word);
+        } else if cur.len() + 1 + word.len() <= width {
+            cur.push(' ');
+            cur.push_str(word);
+        } else {
+            lines.push(std::mem::take(&mut cur));
+            cur.push_str(word);
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    lines
 }

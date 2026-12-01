@@ -4,13 +4,13 @@
  * Features:
  * 1. Top Navbar Navigation across 4 tabs:
  *    - Utilities (Theme Switcher & Telemetry Blocker)
- *    - Mess Menu (RU Campus Mess Schedule maintained by Garvit-png, weekly refresh)
+ *    - Mess Menu (RU Campus Mess Schedule maintained by Garvit-png, 12-hour refresh)
  *    - Attendance (Rollup logic powered by nst-attendance by yats0x7)
  *    - Mystery (Placeholder)
  * 2. Mess Menu Subsystem:
  *    - Maintained upstream by Garvit-png (https://github.com/Garvit-png)
- *    - Fetches weekly menu from GitHub raw JSON (updates Mondays)
- *    - Caches locally in chrome.storage.local for 1 week
+ *    - Fetches menu from ru-print.vercel.app (scraped Next.js bundle)
+ *    - Caches locally in chrome.storage.local for 12 hours
  *    - Classifies dishes into Specials & Staples via isSecondaryItem()
  *    - Identifies active meal ("Serving Now") & upcoming meal ("Next Up")
  *    - Dynamic 7-day pill selector with real-world today detection
@@ -342,39 +342,16 @@ chrome.storage.local.get(['activeTab'], (result) => {
 });
 
 // ========================================================
-// 6. MESS MENU DATA FETCHING & WEEKLY REFRESH LOGIC
+// 6. MESS MENU DATA FETCHING & REFRESH LOGIC
 // ========================================================
 
 /**
- * Calculates the timestamp of the most recent Monday at 00:00:00 local time.
- */
-function getMostRecentMondayTimestamp() {
-  const now = new Date();
-  const day = now.getDay(); // 0 = Sun, 1 = Mon ... 6 = Sat
-  const daysSinceMonday = (day + 6) % 7;
-  const recentMonday = new Date(now);
-  recentMonday.setDate(now.getDate() - daysSinceMonday);
-  recentMonday.setHours(0, 0, 0, 0);
-  return recentMonday.getTime();
-}
-
-/**
  * Checks if the cached menu needs a refresh.
- * Updates happen every Monday, or if older than 7 days.
+ * The menu is re-fetched from upstream every 12 hours.
  */
 function isCacheExpired(lastFetched) {
   if (!lastFetched || typeof lastFetched !== 'number') return true;
-
-  // If more than 7 days old
-  if (Date.now() - lastFetched > 7 * 24 * 60 * 60 * 1000) return true;
-
-  // If last fetch was before this week's Monday
-  const recentMondayTs = getMostRecentMondayTimestamp();
-  if (lastFetched < recentMondayTs) {
-    return true;
-  }
-
-  return false;
+  return Date.now() - lastFetched > 12 * 60 * 60 * 1000;
 }
 
 /**
@@ -497,12 +474,12 @@ async function loadMenuData(forceRefresh = false) {
 function updateMenuStatusDisplay(lastFetchedTimestamp) {
   if (!messWeekStatus) return;
   if (!lastFetchedTimestamp) {
-    messWeekStatus.textContent = 'Weekly Menu • Refreshes Mondays';
+    messWeekStatus.textContent = 'Campus Mess Menu • Refreshes every 12h';
     return;
   }
   const date = new Date(lastFetchedTimestamp);
   const formattedDate = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  messWeekStatus.textContent = `Synced ${formattedDate} • Refreshes Mondays`;
+  messWeekStatus.textContent = `Synced ${formattedDate} • Refreshes every 12h`;
 }
 
 // ========================================================
@@ -2486,7 +2463,9 @@ function handleSubmissionStateUpdate(state) {
     isMysterySubmitting = true;
     showLiveBanner(
       state.currentQuiz?.title || 'Quiz Assessment',
-      state.currentProgress?.message || (state.isPaused ? 'Submission paused' : 'Submitting in background...')
+      state.isOffline
+        ? 'Internet disconnected — waiting to resume...'
+        : (state.currentProgress?.message || (state.isPaused ? 'Submission paused' : 'Submitting in background...'))
     );
 
     if (state.lazySettings?.enabled && lazyKeepBrowserOpenNote) {

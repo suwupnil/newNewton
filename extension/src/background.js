@@ -9,7 +9,9 @@ import {
   checkSolutionsInSupabase,
   syncHistoricalQuizzes,
   extractCleanAuthToken,
-  submitQuizWithSupabaseSolutions
+  isNetworkError,
+  submitQuizWithSupabaseSolutions,
+  SUPABASE_CONFIG
 } from './quiz-client.js';
 
 const chrome = globalThis.chrome || globalThis.browser;
@@ -326,6 +328,7 @@ let submissionState = {
   currentProgress: null,
   isPaused: false,
   isStopped: false,
+  isOffline: false,
   skipRemainingDelay: false,
   lazySettings: {
     enabled: false,
@@ -396,6 +399,26 @@ async function pauseableDelay({ targetDelayMs, delaySec, questionIndex, totalQue
       continue;
     }
 
+    // Internet dropped mid-delay: freeze the countdown and surface the halt
+    // until connectivity returns (the next fetch would fail anyway).
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      submissionState.isOffline = true;
+      if (onProgress) {
+        onProgress({
+          stage: 'waiting',
+          isPaused: false,
+          current: questionIndex + 1,
+          total: totalQuestions,
+          delaySec,
+          remainingSec: remainingMs / 1000,
+          message: 'Internet disconnected — waiting to resume...'
+        });
+      }
+      await new Promise(r => setTimeout(r, 500));
+      continue;
+    }
+    submissionState.isOffline = false;
+
     const waitStep = Math.min(tickInterval, remainingMs);
     await new Promise(r => setTimeout(r, waitStep));
     remainingMs -= waitStep;
@@ -416,6 +439,68 @@ async function pauseableDelay({ targetDelayMs, delaySec, questionIndex, totalQue
 }
 
 /**
+ * Reachability probe: any HTTP response (even 4xx/5xx) from both the LMS and
+ * Supabase means connectivity is usable for submissions.
+ */
+async function probeEndpoints() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  const probe = async (url) => {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      await fetch(url, { method: 'GET', cache: 'no-store', signal: ctrl.signal });
+      clearTimeout(timer);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
+  const lmsOk = await probe('https://my.newtonschool.co/');
+  if (!lmsOk) return false;
+  if (SUPABASE_CONFIG?.url) {
+    return await probe(`${SUPABASE_CONFIG.url}/auth/v1/health`);
+  }
+  return true;
+}
+
+/**
+ * Halts the submission while the internet is dead: polls endpoints every
+ * second, broadcasts progress, and returns true once connectivity is back
+ * (or false if the user stopped the batch meanwhile).
+ */
+async function waitForConnectivity() {
+  const startedAt = Date.now();
+  let lastBroadcast = 0;
+  while (true) {
+    if (submissionState.isStopped) return false;
+    if (await probeEndpoints()) {
+      submissionState.isOffline = false;
+      submissionState.currentProgress = {
+        ...(submissionState.currentProgress || {}),
+        stage: 'resumed',
+        isPaused: false,
+        message: 'Connection restored — resuming submission...'
+      };
+      await persistAndBroadcastSubmissionState();
+      return true;
+    }
+    const waited = Math.floor((Date.now() - startedAt) / 1000);
+    if (Date.now() - lastBroadcast > 2000) {
+      lastBroadcast = Date.now();
+      submissionState.isOffline = true;
+      submissionState.currentProgress = {
+        ...(submissionState.currentProgress || {}),
+        stage: 'waiting',
+        isPaused: false,
+        message: `Internet disconnected — waiting to resume... (${waited}s)`
+      };
+      await persistAndBroadcastSubmissionState();
+    }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+}
+
+/**
  * Runs sequential quiz submission in background service worker even if popup is closed
  */
 async function runBackgroundSubmission(token, quizzes, lazySettings, batchName = 'quizzes') {
@@ -432,6 +517,7 @@ async function runBackgroundSubmission(token, quizzes, lazySettings, batchName =
     currentProgress: null,
     isPaused: false,
     isStopped: false,
+    isOffline: false,
     skipRemainingDelay: false,
     lazySettings: lazySettings || { enabled: false, delay: 15, entropy: 5 },
     batchName,
@@ -445,6 +531,13 @@ async function runBackgroundSubmission(token, quizzes, lazySettings, batchName =
     for (let i = 0; i < submissionState.quizzes.length; i++) {
       if (submissionState.isStopped) {
         break;
+      }
+
+      // Internet already dead before this quiz: halt until it returns
+      // instead of burning a failed attempt on every remaining quiz.
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        const restored = await waitForConnectivity();
+        if (!restored) break;
       }
 
       submissionState.currentIndex = i;
@@ -541,6 +634,15 @@ async function runBackgroundSubmission(token, quizzes, lazySettings, batchName =
         if (err.message === 'SUBMISSION_STOPPED' || submissionState.isStopped) {
           console.log('[Newton Enhancer] Submission stopped by user');
           break;
+        }
+        // Transport failure → halt, wait for reconnect, retry this quiz
+        if (isNetworkError(err)) {
+          console.warn(`[Newton Enhancer] Internet lost during quiz ${q.hash} — halting until reconnect`);
+          submissionState.isOffline = true;
+          const restored = await waitForConnectivity();
+          if (!restored) break;
+          i--; // retry the same quiz once connectivity is back
+          continue;
         }
         console.error(`[Newton Enhancer] Failed to auto-submit quiz ${q.hash}:`, err);
         chrome.runtime.sendMessage({

@@ -36,7 +36,8 @@ pub struct ThemePaletteSpec {
 pub const PORTAL_ORIGIN: &str = "https://my.newtonschool.co";
 pub const SUPABASE_URL: &str = "https://wwxqskccvcpimcgctskm.supabase.co";
 pub const SUPABASE_ANON_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind3eHFza2NjdmNwaW1jZ2N0c2ttIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE3MjM2MjgsImV4cCI6MjEwNzI5OTYyOH0.uEXGkzcIXbqyU5lRnFVyAF0c04YI0SoED6p98EYrbcc";
-pub const SUPABASE_EDGE_FUNCTION_URL: &str = "https://wwxqskccvcpimcgctskm.supabase.co/functions/v1/sync-quizzes";
+pub const SUPABASE_EDGE_FUNCTION_URL: &str =
+    "https://wwxqskccvcpimcgctskm.supabase.co/functions/v1/sync-quizzes";
 
 pub const MENU_REMOTE_URL: &str = "https://ru-print.vercel.app";
 pub const MEAL_WINDOWS: &[MealWindowSpec] = &[
@@ -71,7 +72,7 @@ pub const MEAL_WINDOWS: &[MealWindowSpec] = &[
         start_min: 1170,
         end_min: 1290,
         sf_symbol: "moon.stars.fill",
-    }
+    },
 ];
 pub const COMMON_ITEMS: &[&str] = &[
     "hot milk",
@@ -106,7 +107,10 @@ pub const COMMON_ITEMS: &[&str] = &[
     "steamed rice",
     "jeera rice",
     "ghee rice",
-    "dum pulao sada"
+    "dum pulao sada",
+    "laccha onion",
+    "shahi tukra",
+    "curd rice",
 ];
 pub const COMMON_KEYWORDS: &[&str] = &[
     "milk",
@@ -114,6 +118,7 @@ pub const COMMON_KEYWORDS: &[&str] = &[
     "coffee",
     "bread",
     "chapati",
+    "roti",
     "rice",
     "salad",
     "chutney",
@@ -122,6 +127,10 @@ pub const COMMON_KEYWORDS: &[&str] = &[
     "sambar",
     "pickle",
     "curd",
+    "raita",
+    "pachadi",
+    "chaas",
+    "lassi",
     "fruit",
     "fruits",
     "watermelon",
@@ -133,7 +142,42 @@ pub const COMMON_KEYWORDS: &[&str] = &[
     "chocos",
     "sprouts",
     "muesli",
-    "oats"
+    "oats",
+    "kheer",
+    "mousse",
+    "ice cream",
+    "donut",
+    "pastry",
+    "dessert",
+    "meetha",
+    "halwa",
+    "laddu",
+    "burfi",
+    "jalebi",
+    "rasgulla",
+    "jamun",
+    "kulfi",
+    "falooda",
+    "sitaphal",
+    "churma",
+    "petha",
+    "thandai",
+    "shrikhand",
+    "basundi",
+    "rabri",
+];
+pub const MAIN_DISH_KEYWORDS: &[&str] = &[
+    "lemon rice",
+    "tamarind rice",
+    "coconut rice",
+    "mango rice",
+    "pepper rice",
+    "sambar rice",
+    "rasam rice",
+    "fried rice",
+    "pulao",
+    "biryani",
+    "khichdi",
 ];
 
 pub const DEFAULT_ATTENDANCE_TARGET: f64 = 0.75;
@@ -160,7 +204,7 @@ pub const PRACTICAL_MARKERS: &[&str] = &[
     "Studio",
     "Studios",
     "Discussion",
-    "Discussions"
+    "Discussions",
 ];
 pub const SECTION_STRIP_REGEX: &str = r#####"^(.*?)\s*[-–—]\s*([A-Za-z0-9]+)$"#####;
 
@@ -182,21 +226,10 @@ pub const COURSE_ALIASES: &[(&str, &str)] = &[
     ("design and analysis of algorithms", "ADA"),
     ("analysis and design of algorithms", "ADA"),
     ("web development", "Web Dev"),
-    ("database management systems", "DBMS")
+    ("database management systems", "DBMS"),
 ];
 pub const STOP_WORDS: &[&str] = &[
-    "and",
-    "of",
-    "the",
-    "in",
-    "to",
-    "for",
-    "with",
-    "on",
-    "at",
-    "by",
-    "an",
-    "a"
+    "and", "of", "the", "in", "to", "for", "with", "on", "at", "by", "an", "a",
 ];
 
 pub const DEFAULT_LAZY_BASE_DELAY_SEC: f64 = 60.0;

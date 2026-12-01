@@ -76,6 +76,19 @@ impl NewtonClient {
         })
     }
 
+    /// Cheap reachability probe for the offline-detection loop: any HTTP
+    /// response (even 4xx/5xx) means the LMS is reachable; only transport
+    /// failures return false.
+    pub async fn is_reachable(&self) -> bool {
+        let url = format!("{}/", self.config.lms_base_url.trim_end_matches('/'));
+        self.client
+            .get(&url)
+            .timeout(std::time::Duration::from_secs(5))
+            .send()
+            .await
+            .is_ok()
+    }
+
     pub fn config(&self) -> &Config {
         &self.config
     }
@@ -619,6 +632,30 @@ impl NewtonClient {
             .await
             .unwrap_or(serde_json::json!({ "status": "saved" }));
         Ok(result)
+    }
+
+    /// Registers a "viewed" state for a question without answering it
+    /// (mirrors the extension's pre-answer view ping).
+    pub async fn mark_question_viewed(
+        &self,
+        course_hash: &str,
+        assessment_hash: &str,
+        question_hash: &str,
+    ) -> Result<()> {
+        let url = format!(
+            "{}/api/v1/course/h/{}/assessment/h/{}/question/",
+            self.config.lms_base_url, course_hash, assessment_hash
+        );
+        let payload = serde_json::json!({ "hash": question_hash });
+        let resp = self.client.post(&url).json(&payload).send().await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!(
+                "Failed to register viewed state for question {}: HTTP {}",
+                question_hash,
+                resp.status()
+            ));
+        }
+        Ok(())
     }
 
     pub async fn clear_quiz_question(

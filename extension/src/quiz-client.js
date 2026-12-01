@@ -26,6 +26,20 @@ export const SUPABASE_CONFIG = {
  * - JSON stringified object: {"token":"..."} or {"access_token":"..."}
  * - Double-stringified JSON
  */
+/**
+ * True when a fetch/async error is a transport-level failure (dead internet,
+ * DNS, connection reset) rather than an HTTP/business error. Used by the
+ * background submission runner to halt-and-resume instead of failing quizzes.
+ */
+export function isNetworkError(err) {
+  if (!err) return false;
+  if (err.name === 'AbortError') return false;
+  // fetch() rejects with TypeError on any network-level failure
+  if (err instanceof TypeError) return true;
+  const msg = String(err.message || err || '');
+  return /failed to fetch|network\s?error|err_internet_disconnected|err_network_changed|err_network_io|err_network_access_denied|err_name_not_resolved|err_connection_|err_address_|err_proxy|err_tunnel|err_empty_response|err_http2|err_quic|err_dns|err_connection_closed|err_connection_reset|err_connection_timed_out|err_connection_refused|err_tls/i.test(msg);
+}
+
 export function extractCleanAuthToken(raw) {
   if (!raw) return null;
   let parsed = raw;
@@ -139,6 +153,9 @@ export async function checkSolutionsInSupabase(assessmentHash) {
 
     return { exists: false, hasAnswers: false };
   } catch (err) {
+    // Dead internet must propagate so the submission runner can halt & resume
+    // instead of misreporting "no verified answers" for every quiz.
+    if (isNetworkError(err)) throw err;
     console.warn('[QuizClient] Could not check Supabase cache:', err);
     return { exists: false, hasAnswers: false };
   }
@@ -1161,6 +1178,9 @@ export async function submitQuizWithSupabaseSolutions({
         console.warn(`[QuizClient] Answering question ${activeQ.hash} returned HTTP ${ansRes.status}`);
       }
     } catch (e) {
+      // Transport failure → abort the quiz so the batch halts, waits for
+      // reconnect, and retries (the LMS attempt session resumes server-side).
+      if (isNetworkError(e)) throw e;
       console.warn(`[QuizClient] Failed to answer question ${activeQ.hash}:`, e);
     }
   }

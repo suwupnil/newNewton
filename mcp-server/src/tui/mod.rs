@@ -31,11 +31,14 @@ use crate::api::{NewtonClient, SupabaseClient};
 use crate::config::{AppSettings, Config};
 use crate::domain::attendance::{fetch_attendance_report, AttendanceReport};
 use crate::domain::mess::{resolve_day_menu, today_day_name, DAYS_OF_WEEK};
+use crate::domain::quiz::{
+    fetch_quiz_dashboard, run_submission_batch, LazySubmitSettings, PendingQuiz, QuizDashboard,
+    QuizProgress, QuizSubmitEvent, SubmissionControl,
+};
 use crate::generated_specs::{ATTENDANCE_TARGET_PRESETS, THEME_DARK};
 use crate::mcp::protocol::ToolContent;
 use crate::setup::{update_mcp_config_file, verify_auth_token};
 use crate::tools::pending_assignments;
-use crate::tools::pending_quizzes::{self, PendingQuizzesResult};
 
 fn rgb(c: (u8, u8, u8)) -> Color {
     Color::Rgb(c.0, c.1, c.2)
@@ -98,7 +101,8 @@ enum ClickAction {
 enum BgMsg {
     MessLoaded(Result<WeeklyMenu, String>),
     AttendanceLoaded(Result<AttendanceReport, String>),
-    QuizzesLoaded(Result<PendingQuizzesResult, String>),
+    QuizzesLoaded(Result<QuizDashboard, String>),
+    QuizSubmit(QuizSubmitEvent),
     AssignmentsLoaded(Result<Vec<serde_json::Value>, String>),
     TokenVerified(Result<String, String>),
 }
@@ -111,8 +115,13 @@ struct AppState {
     mess_err: Option<String>,
     attendance: Option<AttendanceReport>,
     attendance_err: Option<String>,
-    quizzes: Option<PendingQuizzesResult>,
+    quizzes: Option<QuizDashboard>,
     quizzes_err: Option<String>,
+    quiz_ctrl: Option<SubmissionControl>,
+    quiz_status: String,
+    quiz_progress: Option<QuizProgress>,
+    submitted_hashes: std::collections::HashSet<String>,
+    quiz_row_hashes: Vec<String>,
     assignments: Option<Vec<serde_json::Value>>,
     assignments_err: Option<String>,
     scroll: usize,
@@ -148,6 +157,11 @@ impl AppState {
             attendance_err: None,
             quizzes: None,
             quizzes_err: None,
+            quiz_ctrl: None,
+            quiz_status: "idle".to_string(),
+            quiz_progress: None,
+            submitted_hashes: std::collections::HashSet::new(),
+            quiz_row_hashes: Vec::new(),
             assignments: None,
             assignments_err: None,
             scroll: 0,
@@ -226,7 +240,9 @@ fn spawn_fetches(
 ) {
     let tx_mess = tx.clone();
     tokio::spawn(async move {
-        let res = fetch_weekly_menu(None).await.map_err(|e| e.to_string());
+        let res = fetch_weekly_menu(None, false)
+            .await
+            .map_err(|e| e.to_string());
         let _ = tx_mess.send(BgMsg::MessLoaded(res));
     });
 
@@ -247,21 +263,9 @@ fn spawn_fetches(
         let cfg_quiz = config.clone();
         tokio::spawn(async move {
             let res = async {
-                let nc = Arc::new(NewtonClient::new(cfg_quiz.clone())?);
-                let sc = Arc::new(SupabaseClient::new(cfg_quiz)?);
-                let out = pending_quizzes::execute(&nc, &sc, json!({})).await;
-                let text = out
-                    .content
-                    .first()
-                    .map(|c| match c {
-                        ToolContent::Text { text } => text.as_str(),
-                    })
-                    .unwrap_or("{}");
-                if out.is_error {
-                    anyhow::bail!("{}", text);
-                }
-                let parsed: PendingQuizzesResult = serde_json::from_str(text)?;
-                Ok::<_, anyhow::Error>(parsed)
+                let nc = NewtonClient::new(cfg_quiz.clone())?;
+                let sc = SupabaseClient::new(cfg_quiz)?;
+                fetch_quiz_dashboard(&nc, &sc).await
             }
             .await
             .map_err(|e| e.to_string());
@@ -457,6 +461,122 @@ fn handle_click_action(
     false
 }
 
+fn handle_quiz_event(state: &mut AppState, ev: QuizSubmitEvent) {
+    match ev {
+        QuizSubmitEvent::Progress(p) => {
+            state.quiz_status = if p.is_paused { "paused" } else { "running" }.to_string();
+            state.quiz_progress = Some(p);
+        }
+        QuizSubmitEvent::QuizFinished {
+            hash,
+            title,
+            ok,
+            error,
+        } => {
+            if ok {
+                state.submitted_hashes.insert(hash);
+                state.status_msg = Some(format!("Submitted \"{}\"", title));
+            } else if let Some(e) = error {
+                state.status_msg = Some(format!("\"{}\" failed: {}", title, e));
+            }
+        }
+        QuizSubmitEvent::BatchFinished {
+            submitted,
+            total,
+            stopped,
+        } => {
+            state.quiz_status = if stopped { "stopped" } else { "completed" }.to_string();
+            state.quiz_progress = None;
+            state.quiz_ctrl = None;
+            state.status_msg = Some(if stopped {
+                format!("Submission stopped ({} submitted)", submitted)
+            } else {
+                format!("Batch complete: {}/{} quizzes submitted", submitted, total)
+            });
+        }
+    }
+}
+
+fn spawn_quiz_submission(
+    state: &mut AppState,
+    tx: &mpsc::UnboundedSender<BgMsg>,
+    quizzes: Vec<PendingQuiz>,
+) {
+    if quizzes.is_empty() {
+        state.status_msg = Some("No submittable quizzes selected.".to_string());
+        return;
+    }
+    if state.quiz_ctrl.is_some() {
+        state.status_msg = Some("A submission is already running.".to_string());
+        return;
+    }
+
+    let ctrl = SubmissionControl::new();
+    state.quiz_ctrl = Some(ctrl.clone());
+    state.quiz_status = "running".to_string();
+    state.quiz_progress = None;
+    state.status_msg = Some(format!("Submitting {} quiz(es)...", quizzes.len()));
+
+    let lazy = LazySubmitSettings {
+        enabled: state.settings.lazy_submit_enabled,
+        base_delay_sec: state.settings.lazy_base_delay_sec,
+        entropy_sec: state.settings.lazy_max_jitter_sec,
+    };
+    let cfg = state.config.clone();
+    let tx_q = tx.clone();
+
+    tokio::spawn(async move {
+        let res = async {
+            let nc = NewtonClient::new(cfg.clone())?;
+            let sc = SupabaseClient::new(cfg)?;
+            let tx_events = tx_q.clone();
+            let on_event = move |ev: QuizSubmitEvent| {
+                let _ = tx_events.send(BgMsg::QuizSubmit(ev));
+            };
+            run_submission_batch(&nc, &sc, quizzes, lazy, ctrl, &on_event).await;
+            Ok::<_, anyhow::Error>(())
+        }
+        .await;
+        if res.is_err() {
+            let _ = tx_q.send(BgMsg::QuizSubmit(QuizSubmitEvent::BatchFinished {
+                submitted: 0,
+                total: 0,
+                stopped: true,
+            }));
+        }
+    });
+}
+
+fn quiz_row_lookup<'a>(dashboard: &'a QuizDashboard, hash: &str) -> Option<&'a PendingQuiz> {
+    dashboard
+        .groups
+        .iter()
+        .flat_map(|g| g.quizzes.iter())
+        .find(|q| q.clean_hash() == hash || q.hash == hash)
+}
+
+fn open_quiz_url(url: &str) {
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = Command::new("open");
+        c.arg(url);
+        c
+    };
+    #[cfg(target_os = "linux")]
+    let mut cmd = {
+        let mut c = Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = Command::new("cmd");
+        c.args(["/c", "start", "", url]);
+        c
+    };
+    let _ = cmd.stdin(Stdio::null()).stdout(Stdio::null()).spawn();
+}
+
 async fn run_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     config: Arc<Config>,
@@ -497,6 +617,7 @@ async fn run_loop(
                         state.quizzes_err = None;
                     }
                     BgMsg::QuizzesLoaded(Err(e)) => state.quizzes_err = Some(e),
+                    BgMsg::QuizSubmit(ev) => handle_quiz_event(&mut state, ev),
                     BgMsg::AssignmentsLoaded(Ok(a)) => {
                         state.assignments = Some(a);
                         state.assignments_err = None;
@@ -668,6 +789,161 @@ async fn run_loop(
                             KeyCode::Char('i') if state.tab == ActiveTab::Settings => {
                                 state.editing_token = true;
                             }
+                            // ---- Quizzes tab: submit & lazy-submit controls ----
+                            KeyCode::Enter | KeyCode::Char('s')
+                                if state.tab == ActiveTab::Quizzes =>
+                            {
+                                if state.quiz_ctrl.is_none() {
+                                    let picked = state
+                                        .quiz_row_hashes
+                                        .get(state.selected_row)
+                                        .cloned()
+                                        .and_then(|h| {
+                                            state
+                                                .quizzes
+                                                .as_ref()
+                                                .and_then(|d| quiz_row_lookup(d, &h))
+                                                .cloned()
+                                        });
+                                    match picked {
+                                        Some(q) if q.has_answers_in_db => {
+                                            spawn_quiz_submission(&mut state, &tx, vec![q]);
+                                        }
+                                        Some(_) => {
+                                            state.status_msg = Some(
+                                                "No verified answers for this quiz — press o to open it in the LMS."
+                                                    .to_string(),
+                                            );
+                                        }
+                                        None => {}
+                                    }
+                                }
+                            }
+                            KeyCode::Char('S') if state.tab == ActiveTab::Quizzes => {
+                                if state.quiz_ctrl.is_none() {
+                                    let solvable: Vec<PendingQuiz> = state
+                                        .quizzes
+                                        .as_ref()
+                                        .map(|d| {
+                                            d.solvable_quizzes()
+                                                .into_iter()
+                                                .cloned()
+                                                .collect()
+                                        })
+                                        .unwrap_or_default();
+                                    if solvable.is_empty() {
+                                        state.status_msg = Some(
+                                            "No quizzes with verified answers to submit."
+                                                .to_string(),
+                                        );
+                                    } else {
+                                        spawn_quiz_submission(&mut state, &tx, solvable);
+                                    }
+                                }
+                            }
+                            KeyCode::Char('o') if state.tab == ActiveTab::Quizzes => {
+                                let url = state
+                                    .quiz_row_hashes
+                                    .get(state.selected_row)
+                                    .cloned()
+                                    .and_then(|h| {
+                                        state
+                                            .quizzes
+                                            .as_ref()
+                                            .and_then(|d| quiz_row_lookup(d, &h))
+                                            .map(|q| q.lms_url())
+                                    });
+                                if let Some(u) = url {
+                                    open_quiz_url(&u);
+                                }
+                            }
+                            KeyCode::Char('l') if state.tab == ActiveTab::Quizzes => {
+                                state.settings.lazy_submit_enabled =
+                                    !state.settings.lazy_submit_enabled;
+                                let _ = state.settings.save();
+                                state.status_msg = Some(format!(
+                                    "Lazy Submit {}",
+                                    if state.settings.lazy_submit_enabled {
+                                        "enabled"
+                                    } else {
+                                        "disabled"
+                                    }
+                                ));
+                            }
+                            KeyCode::Char('-') | KeyCode::Char('=')
+                                if state.tab == ActiveTab::Quizzes =>
+                            {
+                                let delta = if key.code == KeyCode::Char('-') {
+                                    -5.0
+                                } else {
+                                    5.0
+                                };
+                                state.settings.lazy_base_delay_sec = (state
+                                    .settings
+                                    .lazy_base_delay_sec
+                                    + delta)
+                                    .clamp(0.0, 600.0);
+                                if state.settings.lazy_max_jitter_sec
+                                    > state.settings.lazy_base_delay_sec
+                                {
+                                    state.settings.lazy_max_jitter_sec =
+                                        state.settings.lazy_base_delay_sec;
+                                }
+                                let _ = state.settings.save();
+                            }
+                            KeyCode::Char(',') | KeyCode::Char('.')
+                                if state.tab == ActiveTab::Quizzes =>
+                            {
+                                let delta = if key.code == KeyCode::Char(',') {
+                                    -5.0
+                                } else {
+                                    5.0
+                                };
+                                state.settings.lazy_max_jitter_sec = (state
+                                    .settings
+                                    .lazy_max_jitter_sec
+                                    + delta)
+                                    .clamp(0.0, state.settings.lazy_base_delay_sec);
+                                let _ = state.settings.save();
+                            }
+                            KeyCode::Char('p') if state.tab == ActiveTab::Quizzes => {
+                                if let Some(ctrl) = &state.quiz_ctrl {
+                                    ctrl.toggle_pause();
+                                    state.quiz_status = if ctrl.is_paused() {
+                                        "paused".to_string()
+                                    } else {
+                                        "running".to_string()
+                                    };
+                                }
+                            }
+                            KeyCode::Char('f') if state.tab == ActiveTab::Quizzes => {
+                                if let Some(ctrl) = &state.quiz_ctrl {
+                                    ctrl.fast_forward();
+                                    state.status_msg =
+                                        Some("Fast-forwarding — skipping remaining delays.".to_string());
+                                }
+                            }
+                            KeyCode::Char('x') if state.tab == ActiveTab::Quizzes => {
+                                if let Some(ctrl) = &state.quiz_ctrl {
+                                    ctrl.stop();
+                                    state.status_msg =
+                                        Some("Stopping submission...".to_string());
+                                }
+                            }
+                            KeyCode::Down | KeyCode::Char('j')
+                                if state.tab == ActiveTab::Quizzes =>
+                            {
+                                let n = state.quiz_row_hashes.len();
+                                if n > 0 {
+                                    state.selected_row =
+                                        (state.selected_row + 1).min(n - 1);
+                                }
+                            }
+                            KeyCode::Up | KeyCode::Char('k')
+                                if state.tab == ActiveTab::Quizzes =>
+                            {
+                                state.selected_row = state.selected_row.saturating_sub(1);
+                            }
                             KeyCode::Char('r') => {
                                 state.status_msg = Some("Refreshing campus data...".to_string());
                                 spawn_fetches(tx.clone(), state.config.clone(), state.settings.clone(), state.current_target());
@@ -806,18 +1082,34 @@ fn draw_footer(f: &mut Frame, area: Rect, state: &mut AppState) {
         Style::default().fg(success_color),
     );
 
-    let hint = match state.tab {
+    let hint_full = match state.tab {
         ActiveTab::Mess => "Click tabs/days • Drag to select & copy • r: Refresh • q: Quit",
         ActiveTab::Attendance => {
             "Click targets (75/80/85%) • Scroll/Drag to copy • r: Refresh • q: Quit"
         }
         ActiveTab::Settings => "Click [Edit Token] or press i • Drag to copy • q: Quit",
+        ActiveTab::Quizzes => {
+            "j/k select • s submit • S all • o open • l lazy • p/f/x controls • r: Refresh • q: Quit"
+        }
         _ => "Click rows/tabs • Scroll/Drag to copy • r: Refresh • q: Quit",
+    };
+
+    // Size the hint column to its content; truncate with an ellipsis when the
+    // terminal is too narrow, always reserving room for the status message.
+    let status_min = 12u16;
+    let right_max = inner.width.saturating_sub(status_min + 4);
+    let hint_w = hint_full.chars().count() as u16;
+    let right_len = (hint_w + 3).min(right_max);
+    let hint: String = if hint_w <= right_max {
+        hint_full.to_string()
+    } else {
+        let keep = right_len.saturating_sub(4) as usize;
+        format!("{}…", hint_full.chars().take(keep).collect::<String>())
     };
 
     let cols = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Min(20), Constraint::Length(68)])
+        .constraints([Constraint::Min(status_min), Constraint::Length(right_len)])
         .split(inner);
 
     f.render_widget(Paragraph::new(Line::from(status_span)), cols[0]);
@@ -936,22 +1228,43 @@ fn draw_mess_tab(f: &mut Frame, area: Rect, state: &mut AppState) {
     let day_name = DAYS_OF_WEEK[state.day_idx];
     let view = resolve_day_menu(weekly, Some(day_name));
 
-    // Render 4 meal cards in a 2x2 grid
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(outer[1]);
-    let top_cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(rows[0]);
-    let bot_cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(rows[1]);
-    let card_areas = [top_cols[0], top_cols[1], bot_cols[0], bot_cols[1]];
+    // Responsive meal card layout, recomputed every frame so it tracks
+    // terminal resizes live:
+    //   wide  (>= 4 × ~30 cols) → 4 cards in a single horizontal row
+    //   tall  (>= ~7 rows/card) → 4 cards stacked vertically
+    //   else                   → 2x2 grid fallback
+    let content = outer[1];
+    let quarter = Constraint::Percentage(25);
+    let card_areas: Vec<Rect> = if content.width >= 120 {
+        Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([quarter, quarter, quarter, quarter])
+            .split(content)
+            .to_vec()
+    } else if content.height >= 30 {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([quarter, quarter, quarter, quarter])
+            .split(content)
+            .to_vec()
+    } else {
+        let rows = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .split(content);
+        let top_cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .split(rows[0]);
+        let bot_cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .split(rows[1]);
+        vec![top_cols[0], top_cols[1], bot_cols[0], bot_cols[1]]
+    };
 
     for (idx, meal) in view.meals.iter().take(4).enumerate() {
+        let card_area = card_areas[idx];
         let card_border = if meal.is_live {
             success_color
         } else {
@@ -1007,7 +1320,7 @@ fn draw_mess_tab(f: &mut Frame, area: Rect, state: &mut AppState) {
                 .border_style(Style::default().fg(card_border))
                 .title(Span::styled(title, title_style)),
         );
-        f.render_widget(p, card_areas[idx]);
+        f.render_widget(p, card_area);
     }
 }
 
@@ -1278,12 +1591,32 @@ fn draw_attendance_tab(f: &mut Frame, area: Rect, state: &mut AppState) {
     }
 }
 
+enum QuizRowKind {
+    Plain,
+    Quiz,
+}
+
+struct QRow {
+    line: Line<'static>,
+    kind: QuizRowKind,
+    quiz_hash: Option<String>,
+}
+
+fn push_plain(rows: &mut Vec<QRow>, spans: Vec<Span<'static>>) {
+    rows.push(QRow {
+        line: Line::from(spans),
+        kind: QuizRowKind::Plain,
+        quiz_hash: None,
+    });
+}
+
 fn draw_quizzes_tab(f: &mut Frame, area: Rect, state: &mut AppState) {
     let border_color = rgb(THEME_DARK.border);
     let brand_color = rgb(THEME_DARK.brand_primary);
     let success_color = rgb(THEME_DARK.success);
     let warning_color = rgb(THEME_DARK.warning);
     let text_muted = rgb(THEME_DARK.text_muted);
+    let text_secondary = rgb(THEME_DARK.text_secondary);
 
     if let Some(err) = &state.quizzes_err {
         let p = Paragraph::new(format!("Quizzes unavailable: {}", err))
@@ -1297,8 +1630,8 @@ fn draw_quizzes_tab(f: &mut Frame, area: Rect, state: &mut AppState) {
         f.render_widget(p, area);
         return;
     }
-    let Some(q) = &state.quizzes else {
-        let p = Paragraph::new("Loading pending quizzes...")
+    let Some(dash) = &state.quizzes else {
+        let p = Paragraph::new("Loading pending quizzes across all courses...")
             .style(Style::default().fg(text_muted))
             .block(
                 Block::default()
@@ -1310,12 +1643,16 @@ fn draw_quizzes_tab(f: &mut Frame, area: Rect, state: &mut AppState) {
         return;
     };
 
+    let running = state.quiz_ctrl.is_some();
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(border_color))
         .title(Span::styled(
-            format!(" Pending Quizzes ({}) ", q.total_pending_quizzes),
+            format!(
+                " Quizzes — {} pending • {} solvable ",
+                dash.total_pending, dash.solvable_count
+            ),
             Style::default()
                 .fg(brand_color)
                 .add_modifier(Modifier::BOLD),
@@ -1323,59 +1660,287 @@ fn draw_quizzes_tab(f: &mut Frame, area: Rect, state: &mut AppState) {
     let inner = block.inner(area);
     f.render_widget(block, area);
 
-    if q.quizzes.is_empty() {
+    state.quiz_row_hashes.clear();
+    if dash.total_pending == 0 {
+        state.selected_row = 0;
         f.render_widget(
-            Paragraph::new("No pending quizzes found! All caught up.")
+            Paragraph::new("All caught up! No unsubmitted quizzes found.")
                 .style(Style::default().fg(success_color)),
             inner,
         );
         return;
     }
 
-    let items: Vec<ListItem> = q
-        .quizzes
-        .iter()
-        .enumerate()
-        .skip(state.scroll)
-        .map(|(idx, item)| {
-            let is_sel = idx == state.selected_row;
-            let row_rect = Rect::new(
-                inner.x,
-                inner.y + (idx - state.scroll) as u16,
-                inner.width,
-                1,
+    // ---- Build the row model: headers + quiz rows (submitted quizzes hidden) ----
+    let mut rows: Vec<QRow> = Vec::new();
+
+    // Lazy Submit status line (parity with the extension's toggle + sliders)
+    let lazy_on = state.settings.lazy_submit_enabled;
+    let lazy_style = if lazy_on {
+        Style::default().fg(success_color)
+    } else {
+        Style::default().fg(text_muted)
+    };
+    push_plain(
+        &mut rows,
+        vec![
+            Span::styled(" Lazy Submit: ", Style::default().fg(text_secondary)),
+            Span::styled(
+                if lazy_on { "ON" } else { "OFF" },
+                lazy_style.add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!(
+                    "  •  delay {}s ±{}s",
+                    fmt_secs(state.settings.lazy_base_delay_sec),
+                    fmt_secs(state.settings.lazy_max_jitter_sec)
+                ),
+                Style::default().fg(text_muted),
+            ),
+            Span::styled("   [l] toggle", Style::default().fg(text_muted)),
+            Span::styled("  [-]/[=] delay", Style::default().fg(text_muted)),
+            Span::styled("  [,]/[.] entropy", Style::default().fg(text_muted)),
+        ],
+    );
+
+    // Live submission progress / controls
+    if running {
+        if let Some(p) = &state.quiz_progress {
+            let q_frac = if p.question_total > 0 {
+                p.question_index as f64 / p.question_total as f64
+            } else {
+                0.0
+            };
+            let pct = if p.quiz_total > 0 {
+                ((p.quiz_index as f64 + q_frac) / p.quiz_total as f64 * 100.0).min(99.0)
+            } else {
+                0.0
+            };
+            let status_label = if state.quiz_status == "paused" {
+                "PAUSED"
+            } else {
+                "RUNNING"
+            };
+            push_plain(
+                &mut rows,
+                vec![
+                    Span::styled(
+                        format!(" {} ", status_label),
+                        Style::default()
+                            .fg(if state.quiz_status == "paused" {
+                                warning_color
+                            } else {
+                                brand_color
+                            })
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(
+                        format!(
+                            "\"{}\" — quiz {}/{} • Q {}/{} • {:.0}%",
+                            p.quiz_title,
+                            p.quiz_index + 1,
+                            p.quiz_total,
+                            p.question_index + 1,
+                            p.question_total.max(1),
+                            pct
+                        ),
+                        Style::default().fg(text_secondary),
+                    ),
+                ],
             );
-            if row_rect.y < inner.bottom() {
-                state.hitboxes.push((row_rect, ClickAction::SelectRow(idx)));
-            }
-            let sol_tag = if item.has_solution {
-                Span::styled(" [newNewton Solution] ", Style::default().fg(success_color))
-            } else {
-                Span::styled(" [LLM Solve] ", Style::default().fg(warning_color))
-            };
-            let bg = if is_sel {
-                rgb(THEME_DARK.bg_hover)
-            } else {
-                Color::Reset
-            };
-            ListItem::new(Line::from(vec![
+            push_plain(
+                &mut rows,
+                vec![Span::styled(
+                    format!("   {}", p.message),
+                    Style::default().fg(text_muted),
+                )],
+            );
+        } else {
+            push_plain(
+                &mut rows,
+                vec![Span::styled(
+                    " Connecting to LMS & newNewton database...",
+                    Style::default().fg(text_muted),
+                )],
+            );
+        }
+        push_plain(
+            &mut rows,
+            vec![Span::styled(
+                " [p] pause/resume  [f] fast-forward  [x] stop",
+                Style::default().fg(text_muted),
+            )],
+        );
+    } else {
+        push_plain(
+            &mut rows,
+            vec![Span::styled(
+                format!(
+                " [s]/Enter submit selected  •  [S] submit all solvable ({})  •  [o] open in LMS",
+                dash.solvable_count
+            ),
+                Style::default().fg(text_muted),
+            )],
+        );
+    }
+    push_plain(&mut rows, vec![]);
+
+    // Subject groups → lectures / labs sections → quiz rows
+    let title_budget = (inner.width as usize).saturating_sub(34).max(12);
+    for group in &dash.groups {
+        let remaining: Vec<&PendingQuiz> = group
+            .quizzes
+            .iter()
+            .filter(|q| !state.submitted_hashes.contains(&q.clean_hash()))
+            .collect();
+        if remaining.is_empty() {
+            continue;
+        }
+        push_plain(
+            &mut rows,
+            vec![
                 Span::styled(
-                    format!(" {} ", item.title),
+                    format!("▸ {}", group.label),
                     Style::default()
-                        .bg(bg)
-                        .fg(rgb(THEME_DARK.text_primary))
+                        .fg(brand_color)
                         .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
-                    format!("({})", item.attempt_status),
+                    format!("  ({})", remaining.len()),
                     Style::default().fg(text_muted),
                 ),
-                sol_tag,
-            ]))
-        })
-        .collect();
+            ],
+        );
 
-    f.render_widget(List::new(items), inner);
+        for (section_label, section_quizzes) in [
+            ("Theory Lectures", &group.lectures),
+            ("Lab / Practical", &group.labs),
+        ] {
+            let visible: Vec<&PendingQuiz> = section_quizzes
+                .iter()
+                .filter(|q| !state.submitted_hashes.contains(&q.clean_hash()))
+                .collect();
+            if visible.is_empty() {
+                continue;
+            }
+            push_plain(
+                &mut rows,
+                vec![Span::styled(
+                    format!("   {} ({})", section_label, visible.len()),
+                    Style::default().fg(text_secondary),
+                )],
+            );
+
+            for q in visible {
+                let clean = q.clean_hash();
+                let ordinal = state.quiz_row_hashes.len();
+                state.quiz_row_hashes.push(clean.clone());
+                let is_sel = ordinal == state.selected_row;
+                let cursor = if is_sel { "❯" } else { " " };
+
+                let mut title: String = q.title.chars().take(title_budget).collect();
+                if q.title.chars().count() > title_budget {
+                    title.push('…');
+                }
+
+                // Meta: questions • XP • deadline/past-deadline • solution tag
+                let mut meta = format!("{}q • {}XP", q.total_questions, q.max_xp);
+                if q.is_past_deadline {
+                    meta.push_str(" • ⏰PAST");
+                } else if let Some(d) = &q.deadline {
+                    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(d) {
+                        meta.push_str(&format!(" • due {}", dt.format("%b %d %H:%M")));
+                    }
+                }
+
+                let sol_span = if q.has_answers_in_db {
+                    Span::styled("  [✓ newNewton]", Style::default().fg(success_color))
+                } else {
+                    Span::styled("  [Solve]", Style::default().fg(text_muted))
+                };
+
+                let row_style = if is_sel {
+                    Style::default().bg(rgb(THEME_DARK.bg_hover))
+                } else {
+                    Style::default()
+                };
+                rows.push(QRow {
+                    line: Line::from(vec![
+                        Span::styled(format!("    {} ", cursor), row_style),
+                        Span::styled(title, row_style.fg(rgb(THEME_DARK.text_primary))),
+                        Span::styled(format!("  {}", meta), row_style.fg(text_muted)),
+                        Span::styled(" ", row_style),
+                        sol_span.patch_style(row_style),
+                    ]),
+                    kind: QuizRowKind::Quiz,
+                    quiz_hash: Some(clean),
+                });
+            }
+        }
+    }
+
+    // Keep selection in range and visible
+    let n_rows = state.quiz_row_hashes.len();
+    if n_rows == 0 {
+        state.selected_row = 0;
+        f.render_widget(
+            Paragraph::new("All caught up! No unsubmitted quizzes found.")
+                .style(Style::default().fg(success_color)),
+            inner,
+        );
+        return;
+    }
+    if state.selected_row >= n_rows {
+        state.selected_row = n_rows - 1;
+    }
+    let sel_hash = state.quiz_row_hashes.get(state.selected_row).cloned();
+    if let Some(sh) = sel_hash {
+        if let Some(ri) = rows
+            .iter()
+            .position(|r| r.quiz_hash.as_deref() == Some(sh.as_str()))
+        {
+            let visible_h = inner.height as usize;
+            if ri < state.scroll {
+                state.scroll = ri;
+            } else if ri >= state.scroll + visible_h {
+                state.scroll = ri + 1 - visible_h;
+            }
+        }
+    }
+
+    // Render visible slice + register hitboxes
+    let total_rows = rows.len();
+    let start = state.scroll.min(total_rows.saturating_sub(1));
+    let end = (start + inner.height as usize).min(total_rows);
+    let mut lines: Vec<Line> = Vec::with_capacity(end.saturating_sub(start));
+    for (offset, row) in rows
+        .iter()
+        .skip(start)
+        .take(end.saturating_sub(start))
+        .enumerate()
+    {
+        let y = inner.y + offset as u16;
+        if let (Some(h), QuizRowKind::Quiz) = (&row.quiz_hash, &row.kind) {
+            // ordinal lookup for hitbox
+            if let Some(ord) = state.quiz_row_hashes.iter().position(|x| x == h) {
+                state.hitboxes.push((
+                    Rect::new(inner.x, y, inner.width, 1),
+                    ClickAction::SelectRow(ord),
+                ));
+            }
+        }
+        lines.push(row.line.clone());
+    }
+    f.render_widget(Paragraph::new(lines), inner);
+}
+
+fn fmt_secs(sec: f64) -> String {
+    let s = sec.round() as i64;
+    if s < 60 {
+        format!("{}", s)
+    } else {
+        format!("{}m{}s", s / 60, s % 60)
+    }
 }
 
 fn draw_assignments_tab(f: &mut Frame, area: Rect, state: &mut AppState) {

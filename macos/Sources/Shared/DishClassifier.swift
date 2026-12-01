@@ -5,6 +5,7 @@ public struct DishClassifier {
     public static func isSideCourse(_ item: String) -> Bool {
         let clean = item.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if NewtonSpecs.commonItems.contains(clean) { return true }
+        if NewtonSpecs.mainDishKeywords.contains(where: { clean.contains($0) }) { return false }
         return NewtonSpecs.commonKeywords.contains { clean.contains($0) }
     }
 

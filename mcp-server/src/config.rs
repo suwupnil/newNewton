@@ -11,7 +11,7 @@ use crate::generated_specs;
 pub const DEFAULT_JUDGE0_URL: &str = "https://judge0-public.newtonschool.co";
 pub const DEFAULT_JEV_URL: &str = "https://api.typesafe.ai/v1/systemone";
 pub const DEFAULT_GITHUB_RELEASES_URL: &str =
-    "https://api.github.com/repos/suwupnil/newton-enhancer/releases?per_page=1";
+    "https://api.github.com/repos/suwupnil/newNewton/releases?per_page=1";
 pub const DEFAULT_USER_AGENT: &str =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 

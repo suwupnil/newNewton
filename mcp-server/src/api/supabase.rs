@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Result};
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, USER_AGENT};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::config::Config;
@@ -55,6 +55,17 @@ impl SupabaseClient {
         &self.anon_key
     }
 
+    /// Cheap reachability probe for the offline-detection loop: any HTTP
+    /// response means Supabase is reachable; only transport failures → false.
+    pub async fn is_reachable(&self) -> bool {
+        self.client
+            .get(format!("{}/rest/v1/", self.supabase_url))
+            .timeout(std::time::Duration::from_secs(5))
+            .send()
+            .await
+            .is_ok()
+    }
+
     pub async fn get_quiz_solutions(
         &self,
         assessment_hash: &str,
@@ -77,6 +88,56 @@ impl SupabaseClient {
 
         let records: Vec<SupabaseQuizRecord> = resp.json().await?;
         Ok(records.into_iter().next())
+    }
+
+    /// Batch-fetch quiz records for many assessment hashes in one PostgREST call.
+    pub async fn get_quizzes_by_hashes(
+        &self,
+        assessment_hashes: &[String],
+    ) -> Result<HashMap<String, SupabaseQuizRecord>> {
+        let mut clean: Vec<String> = assessment_hashes
+            .iter()
+            .map(|h| {
+                h.trim()
+                    .trim_start_matches("h/")
+                    .trim_matches('/')
+                    .to_string()
+            })
+            .filter(|h| !h.is_empty())
+            .collect();
+        clean.sort();
+        clean.dedup();
+
+        let mut map = HashMap::new();
+        for chunk in clean.chunks(100) {
+            let filter = chunk
+                .iter()
+                .map(|h| urlencoding_encode(h))
+                .collect::<Vec<_>>()
+                .join(",");
+            let url = format!(
+                "{}/rest/v1/quizzes?assessment_hash=in.({})&select=*",
+                self.supabase_url, filter
+            );
+            let resp = self.client.get(&url).send().await?;
+            if !resp.status().is_success() {
+                return Err(anyhow!(
+                    "Supabase batch query failed: HTTP {}",
+                    resp.status()
+                ));
+            }
+            let records: Vec<SupabaseQuizRecord> = resp.json().await?;
+            for mut rec in records {
+                let key = rec
+                    .assessment_hash
+                    .trim_start_matches("h/")
+                    .trim_matches('/')
+                    .to_string();
+                rec.assessment_hash = key.clone();
+                map.insert(key, rec);
+            }
+        }
+        Ok(map)
     }
 
     pub async fn get_all_solved_assessment_hashes(&self) -> Result<HashSet<String>> {
@@ -102,4 +163,17 @@ impl SupabaseClient {
         let set: HashSet<String> = list.into_iter().map(|q| q.assessment_hash).collect();
         Ok(set)
     }
+}
+
+fn urlencoding_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
 }

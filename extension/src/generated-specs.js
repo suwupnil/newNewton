@@ -73,7 +73,10 @@ export const MESS_SPEC = {
     "steamed rice",
     "jeera rice",
     "ghee rice",
-    "dum pulao sada"
+    "dum pulao sada",
+    "laccha onion",
+    "shahi tukra",
+    "curd rice"
   ],
   "commonKeywords": [
     "milk",
@@ -81,6 +84,7 @@ export const MESS_SPEC = {
     "coffee",
     "bread",
     "chapati",
+    "roti",
     "rice",
     "salad",
     "chutney",
@@ -89,6 +93,10 @@ export const MESS_SPEC = {
     "sambar",
     "pickle",
     "curd",
+    "raita",
+    "pachadi",
+    "chaas",
+    "lassi",
     "fruit",
     "fruits",
     "watermelon",
@@ -100,7 +108,42 @@ export const MESS_SPEC = {
     "chocos",
     "sprouts",
     "muesli",
-    "oats"
+    "oats",
+    "kheer",
+    "mousse",
+    "ice cream",
+    "donut",
+    "pastry",
+    "dessert",
+    "meetha",
+    "halwa",
+    "laddu",
+    "burfi",
+    "jalebi",
+    "rasgulla",
+    "jamun",
+    "kulfi",
+    "falooda",
+    "sitaphal",
+    "churma",
+    "petha",
+    "thandai",
+    "shrikhand",
+    "basundi",
+    "rabri"
+  ],
+  "mainDishKeywords": [
+    "lemon rice",
+    "tamarind rice",
+    "coconut rice",
+    "mango rice",
+    "pepper rice",
+    "sambar rice",
+    "rasam rice",
+    "fried rice",
+    "pulao",
+    "biryani",
+    "khichdi"
   ]
 };
 export const MESS_RULES = MESS_SPEC;
@@ -311,6 +354,7 @@ export const DAY_SHORT_NAMES = MESS_SPEC.dayShortNames || ['Mon', 'Tue', 'Wed', 
 export const MEAL_WINDOWS = MESS_SPEC.meals || MESS_SPEC.mealWindows || [];
 export const COMMON_ITEMS_SET = new Set((MESS_SPEC.commonItems || []).map((i) => i.toLowerCase().trim()));
 export const COMMON_KEYWORDS = (MESS_SPEC.commonKeywords || []).map((k) => k.toLowerCase().trim());
+export const MAIN_DISH_KEYWORDS = (MESS_SPEC.mainDishKeywords || []).map((k) => k.toLowerCase().trim());
 
 export const DEFAULT_ATTENDANCE_TARGET = ATTENDANCE_SPEC.defaultTarget ?? 0.75;
 export const ATTENDANCE_TARGET_OPTIONS = ATTENDANCE_SPEC.targetPresets ?? ATTENDANCE_SPEC.targetOptions ?? [0.75, 0.8, 0.85];
@@ -343,6 +387,7 @@ export function isSecondaryDish(dishName) {
   if (!dishName || typeof dishName !== 'string') return false;
   const normalized = dishName.toLowerCase().trim();
   if (COMMON_ITEMS_SET.has(normalized)) return true;
+  if (MAIN_DISH_KEYWORDS.some((kw) => normalized.includes(kw))) return false;
   return COMMON_KEYWORDS.some((kw) => normalized.includes(kw));
 }
 

@@ -2,12 +2,17 @@ use chrono::{Datelike, Local, Timelike};
 use serde::{Deserialize, Serialize};
 
 use crate::api::mess::{DayMenu, WeeklyMenu};
-use crate::generated_specs::{MealWindowSpec, COMMON_ITEMS, COMMON_KEYWORDS, MEAL_WINDOWS};
+use crate::generated_specs::{
+    MealWindowSpec, COMMON_ITEMS, COMMON_KEYWORDS, MAIN_DISH_KEYWORDS, MEAL_WINDOWS,
+};
 
 fn is_secondary_dish(dish: &str) -> bool {
     let lower = dish.trim().to_lowercase();
     if COMMON_ITEMS.iter().any(|&item| item == lower) {
         return true;
+    }
+    if MAIN_DISH_KEYWORDS.iter().any(|&kw| lower.contains(kw)) {
+        return false;
     }
     COMMON_KEYWORDS.iter().any(|&kw| lower.contains(kw))
 }

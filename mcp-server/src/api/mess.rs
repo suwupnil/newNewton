@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use chrono::{Datelike, Local, TimeZone};
+use chrono::Local;
 use regex::Regex;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -42,26 +42,21 @@ struct CachedWeeklyMenu {
     menu: WeeklyMenu,
 }
 
-fn current_week_start_unix() -> i64 {
-    let now = Local::now();
-    let days_since_monday = now.weekday().num_days_from_monday() as i64;
-    let monday_date = now.date_naive() - chrono::Duration::days(days_since_monday);
-    if let Some(midnight) = monday_date.and_hms_opt(0, 0, 0) {
-        if let Some(local_dt) = Local.from_local_datetime(&midnight).single() {
-            return local_dt.timestamp();
-        }
-    }
-    0
-}
+/// Mess menu cache lifetime: re-fetch upstream at most every 12 hours.
+const MENU_CACHE_TTL_SECS: i64 = 12 * 60 * 60;
 
-pub async fn fetch_weekly_menu(remote_url: Option<&str>) -> Result<WeeklyMenu> {
-    let week_start = current_week_start_unix();
-
-    if let Ok(cache_path) = Config::cache_file("mess_menu.json") {
-        if let Ok(raw) = fs::read_to_string(&cache_path) {
-            if let Ok(cached) = serde_json::from_str::<CachedWeeklyMenu>(&raw) {
-                if cached.fetched_at_unix >= week_start {
-                    return Ok(cached.menu);
+pub async fn fetch_weekly_menu(
+    remote_url: Option<&str>,
+    force_refresh: bool,
+) -> Result<WeeklyMenu> {
+    if !force_refresh {
+        if let Ok(cache_path) = Config::cache_file("mess_menu.json") {
+            if let Ok(raw) = fs::read_to_string(&cache_path) {
+                if let Ok(cached) = serde_json::from_str::<CachedWeeklyMenu>(&raw) {
+                    let age = Local::now().timestamp() - cached.fetched_at_unix;
+                    if age >= 0 && age < MENU_CACHE_TTL_SECS {
+                        return Ok(cached.menu);
+                    }
                 }
             }
         }

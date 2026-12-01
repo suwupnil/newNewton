@@ -8,7 +8,7 @@ use crate::generated_specs::{
     COURSE_ALIASES, DEFAULT_ATTENDANCE_TARGET, PRACTICAL_MARKERS, SECTION_STRIP_REGEX,
 };
 
-fn shorten_course_name(raw: &str) -> String {
+pub(crate) fn shorten_course_name(raw: &str) -> String {
     let trimmed: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     for (full, alias) in COURSE_ALIASES {
         if trimmed.eq_ignore_ascii_case(full) {
