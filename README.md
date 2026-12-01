@@ -19,11 +19,11 @@ Install it in Chrome, Firefox, or Safari, then click the newNewton icon on `my.n
 ## Terminal App
 
 The same tools in your terminal — mess menu, attendance, quizzes, and assignments — plus an MCP server that lets AI assistants (Claude, Cursor, etc.) use them too.
-
-```bash
-brew install suwupnil/tap/newnewton
-newnewton          # opens the interactive dashboard
-```
+### Linux / macOS
+  ```bash
+  brew install suwupnil/tap/newnewton
+  newnewton setup #Paste the auth-token to login
+  ```
 
 ![Mess Menu in the terminal](public/screenshots/tui-mess.png)
 
